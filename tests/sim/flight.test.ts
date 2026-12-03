@@ -31,23 +31,31 @@ describe('stepFlight', () => {
     s = run(s, { ...none, throttle: 1 }, 5);
     expect(s.fuelKg).toBe(0);
     expect(s.engineOn).toBe(false);
+    // pitch=0 is a trimmed hold: the sink must come from losing speed, not from stick input.
     const y0 = s.position.y;
-    s = run(s, { ...none, pitch: -0.1, throttle: 1 }, 5);
-    expect(s.fuelKg).toBe(0);
-    expect(s.position.y).toBeLessThan(y0);
-    expect(s.speed).toBeGreaterThan(0);
-    expect(s.thrustN).toBe(0);
+    const v0 = s.speed;
+    const s1 = run(s, { ...none, throttle: 1 }, 5);
+    expect(s1.thrustN).toBe(0);
+    expect(s1.fuelKg).toBe(0);
+    expect(s1.speed).toBeLessThan(v0 - 5); // drag bleeds speed with no thrust
+    const end = run(s, { ...none, throttle: 1 }, 200);
+    expect(end.fuelKg).toBe(0);
+    expect(end.gamma).toBeLessThan(0); // speed bled to ~stall, so lift can no longer hold level
+    expect(end.position.y).toBeLessThan(y0 - 100);
   });
 
   it('test_giro_limitado_por_factor_de_carga', () => {
-    const s0 = { ...initialFlight(spec, { speed: 250, altitude: 3000 }), roll: Math.PI / 2 };
+    // At 100 m/s lift capacity (~2.4 g) binds well below maxLoadFactor.
+    const speed = 100;
+    const nAvail = (speed / spec.stallSpeedMs) ** 2;
+    expect(nAvail).toBeLessThan(spec.maxLoadFactor);
+    const s0 = { ...initialFlight(spec, { speed, altitude: 3000 }), roll: Math.PI / 2 };
     const dt = 0.05;
     const s = stepFlight(s0, { ...none, pitch: 1, throttle: 1 }, spec, dt);
     let dh = s.heading - s0.heading;
     dh = Math.atan2(Math.sin(dh), Math.cos(dh));
-    const maxRate = (G * spec.maxLoadFactor) / s0.speed;
-    expect(Math.abs(dh) / dt).toBeLessThanOrEqual(maxRate + 1e-6);
-    expect(s.loadFactor).toBeLessThanOrEqual(spec.maxLoadFactor + 1e-6);
+    expect(Math.abs(dh) / dt).toBeLessThanOrEqual((G * nAvail) / speed + 1e-6);
+    expect(s.loadFactor).toBeLessThanOrEqual(nAvail + 1e-6);
     expect(Math.abs(dh)).toBeGreaterThan(0);
   });
 });

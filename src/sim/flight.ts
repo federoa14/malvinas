@@ -23,11 +23,13 @@ const ROLL_RATE = 3;   // rad/s at full roll input
 const YAW_RATE = 0.15; // rad/s at full yaw input (heading trim)
 const MAX_SUBSTEP = 0.05;
 
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+
 export function initialFlight(
   spec: AircraftSpec,
   opts: { speed?: number; altitude?: number; heading?: number; fuelKg?: number; position?: Vec3 } = {},
 ): FlightState {
-  const fuelKg = Math.min(opts.fuelKg ?? spec.fuelCapacityKg, spec.fuelCapacityKg);
+  const fuelKg = clamp(opts.fuelKg ?? spec.fuelCapacityKg, 0, spec.fuelCapacityKg);
   return {
     position: opts.position ?? { x: 0, y: opts.altitude ?? 1000, z: 0 },
     speed: opts.speed ?? spec.stallSpeedMs * 2,
@@ -42,7 +44,6 @@ export function initialFlight(
   };
 }
 
-const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 function step(s: FlightState, c: Controls, spec: AircraftSpec, dt: number): FlightState {
@@ -84,6 +85,7 @@ function step(s: FlightState, c: Controls, spec: AircraftSpec, dt: number): Flig
 }
 
 export function stepFlight(s: FlightState, c: Controls, spec: AircraftSpec, dt: number): FlightState {
+  if (!(dt > 0) || !Number.isFinite(dt)) return s;
   const parts = Math.max(1, Math.ceil(dt / MAX_SUBSTEP));
   let out = s;
   for (let i = 0; i < parts; i++) out = step(out, c, spec, dt / parts);
