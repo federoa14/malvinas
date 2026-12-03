@@ -1,0 +1,10 @@
+{
+  "bomb_mk82": {
+    "id": "bomb_mk82",
+    "name": "Bomba de caída libre (aprox. 250 kg)",
+    "massKg": 227,
+    "armingTimeS": 2.5,
+    "blastRadiusM": 30,
+    "verified": false
+  }
+}

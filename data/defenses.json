@@ -1,0 +1,7 @@
+{
+  "aa_gun": { "id": "aa_gun", "name": "Cañón antiaéreo", "kind": "aaGun", "rangeM": 3000, "verified": false },
+  "sea_wolf": { "id": "sea_wolf", "name": "Sea Wolf", "kind": "shipSam", "rangeM": 5000, "verified": false },
+  "rapier": { "id": "rapier", "name": "Rapier", "kind": "landSam", "rangeM": 6000, "verified": false },
+  "blowpipe": { "id": "blowpipe", "name": "Blowpipe", "kind": "manpads", "rangeM": 3500, "verified": false },
+  "sea_harrier_patrol": { "id": "sea_harrier_patrol", "name": "Patrulla Sea Harrier", "kind": "fighter", "rangeM": 20000, "verified": false }
+}

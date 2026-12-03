@@ -1,0 +1,15 @@
+{
+  "id": "san_carlos",
+  "name": "Misión San Carlos (ficticia)",
+  "phases": [
+    { "id": "briefing", "name": "Briefing" },
+    { "id": "alistamiento", "name": "Alistamiento" },
+    { "id": "despegue", "name": "Despegue" },
+    { "id": "reabastecimiento", "name": "Reabastecimiento" },
+    { "id": "ingreso", "name": "Ingreso" },
+    { "id": "ataque", "name": "Ataque" },
+    { "id": "egreso", "name": "Egreso" },
+    { "id": "aterrizaje", "name": "Aterrizaje" }
+  ],
+  "verified": false
+}
