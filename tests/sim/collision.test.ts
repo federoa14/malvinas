@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { checkImpact } from '../../src/sim/collision';
-import { initialFlight, stepFlight, type FlightState } from '../../src/sim/flight';
+import { initialFlight, type FlightState, type Vec3 } from '../../src/sim/flight';
 import { loadGameData } from '../../src/data/load';
 import { RIO_GALLEGOS_RUNWAY, heightAt, isSea } from '../../src/world/terrain';
 
@@ -31,13 +31,51 @@ describe('checkImpact', () => {
   });
 
   it('test_no_atraviesa_en_un_paso_grande', () => {
+    // Both endpoints are ABOVE the surface, but the straight path crosses a rise of terrain.
+    let found: { a: Vec3; b: Vec3 } | undefined;
+    for (let x0 = -712000 + 5000; x0 < -712000 + 120000 && !found; x0 += 500) {
+      const z = 11000, span = 4000;
+      const ha = heightAt(x0, z), hb = heightAt(x0 + span, z);
+      let hm = 0;
+      for (let d = 0; d <= span; d += 50) hm = Math.max(hm, heightAt(x0 + d, z));
+      const y = Math.max(ha, hb) + 5;
+      if (hm > y + 5 && ha > 0 && hb > 0) {
+        found = { a: { x: x0, y, z }, b: { x: x0 + span, y, z } };
+      }
+    }
+    expect(found).toBeDefined();
+    const { a, b } = found!;
+    expect(a.y).toBeGreaterThan(heightAt(a.x, a.z));
+    expect(b.y).toBeGreaterThan(heightAt(b.x, b.z));
+    const s = { ...initialFlight(spec, { position: b }), prevPosition: a };
+    expect(checkImpact(s)).toBe('terrain');
+  });
+
+  it('test_gran_paso_sobre_mar_desde_arriba', () => {
     const p = findSea();
-    const s0 = initialFlight(spec, { position: { x: p.x, y: 30, z: p.z }, speed: 250 });
-    const dive: FlightState = { ...s0, gamma: -Math.PI / 2 };
-    // One huge step carries the aircraft far below the surface.
-    const s1 = stepFlight(dive, { pitch: 0, roll: 0, yaw: 0, throttle: 0 }, spec, 2);
-    expect(s1.position.y).toBeLessThan(-100);
-    expect(checkImpact(s1)).toBe('sea');
+    const a = { x: p.x, y: 30, z: p.z };
+    const b = { x: p.x, y: -300, z: p.z };
+    const s = { ...initialFlight(spec, { position: b }), prevPosition: a };
+    expect(checkImpact(s)).toBe('sea');
+  });
+
+  it('pasada rapida y baja sobre tierra sin contacto es none', () => {
+    const z = 11000, x0 = -712000 + 50000;
+    const y = 3000;
+    const s = { ...initialFlight(spec, { position: { x: x0 + 300, y, z }, speed: spec.maxSpeedMs }),
+      prevPosition: { x: x0, y, z } };
+    expect(checkImpact(s)).toBe('none');
+  });
+
+  it('rodaje lento y arranque de despegue (velocidad 0) en pista no es impacto', () => {
+    const a = (rw.headingDeg * Math.PI) / 180;
+    for (const speed of [0, 20, spec.stallSpeedMs * 0.5]) {
+      const s: FlightState = {
+        ...initialFlight(spec, { speed, heading: a, position: { x: rw.x, y: rwElev, z: rw.z } }),
+        gamma: 0,
+      };
+      expect(checkImpact(s)).toBe('none');
+    }
   });
 
   it('test_gran_paso_horizontal_sobre_loma_detecta_terreno', () => {

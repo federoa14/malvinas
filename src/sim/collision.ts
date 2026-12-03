@@ -9,14 +9,18 @@ export type Impact = 'none' | 'terrain' | 'sea';
 const SWEEP_STEP_M = 20;
 const MAX_SAMPLES = 4000;
 
-const defaultSpec = (): AircraftSpec => loadGameData().aircraft.a4b;
+let cachedSpec: AircraftSpec | undefined;
+/** Default spec, parsed once (loadGameData validates on every call). */
+const defaultSpec = (): AircraftSpec => (cachedSpec ??= loadGameData().aircraft.a4b);
 
-/** Gentle wheels-down contact on the runway: not a crash. */
+/**
+ * Gentle contact on the runway: not a crash. There is no lower speed bound, so
+ * takeoff starts, taxi and rollout (below stall speed) are fine; only an excessive
+ * sink rate or touchdown speed counts as a crash.
+ */
 function softTouchdown(s: FlightState, spec: AircraftSpec): boolean {
   const sink = -s.speed * Math.sin(s.gamma);
-  return sink <= spec.maxLandingSinkMs
-    && s.speed >= spec.stallSpeedMs
-    && s.speed <= spec.maxLandingSpeedMs;
+  return sink <= spec.maxLandingSinkMs && s.speed <= spec.maxLandingSpeedMs;
 }
 
 /**
