@@ -13,6 +13,8 @@ export interface AircraftSpec {
   fuelCapacityKg: number;
   thrustN: number;
   emptyMassKg: number;
+  maxLoadFactor: number;
+  fuelBurnKgPerS: number;
   verified: boolean;
 }
 
@@ -88,7 +90,7 @@ function checkRecord(
 export function validateGameData(raw: unknown): GameData {
   if (!isRec(raw)) throw new DataError('datos: se esperaba un objeto');
   checkRecord('aircraft', raw.aircraft,
-    ['maxSpeedMs', 'stallSpeedMs', 'fuelCapacityKg', 'thrustN', 'emptyMassKg'], []);
+    ['maxSpeedMs', 'stallSpeedMs', 'fuelCapacityKg', 'thrustN', 'emptyMassKg', 'maxLoadFactor', 'fuelBurnKgPerS'], []);
   checkRecord('weapons', raw.weapons, ['massKg', 'armingTimeS', 'blastRadiusM'], []);
   checkRecord('defenses', raw.defenses, ['rangeM'], ['kind']);
   checkEntry('mission', raw.mission, [], ['id', 'name']);

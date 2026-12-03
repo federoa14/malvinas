@@ -7,6 +7,8 @@
     "fuelCapacityKg": 2400,
     "thrustN": 33000,
     "emptyMassKg": 4700,
+    "maxLoadFactor": 6,
+    "fuelBurnKgPerS": 0.8,
     "verified": false
   }
 }
