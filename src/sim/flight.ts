@@ -5,6 +5,8 @@ export interface Vec3 { x: number; y: number; z: number }
 /** Point-mass flight state. y is up; heading 0 points to -z, increasing toward +x. */
 export interface FlightState {
   position: Vec3;
+  /** Position before the last stepFlight call; lets collision sweep the travelled segment. */
+  prevPosition?: Vec3;
   speed: number;     // true airspeed, m/s
   heading: number;   // rad
   gamma: number;     // flight path angle, rad (+ climbing)
@@ -89,5 +91,5 @@ export function stepFlight(s: FlightState, c: Controls, spec: AircraftSpec, dt: 
   const parts = Math.max(1, Math.ceil(dt / MAX_SUBSTEP));
   let out = s;
   for (let i = 0; i < parts; i++) out = step(out, c, spec, dt / parts);
-  return out;
+  return { ...out, prevPosition: s.position };
 }

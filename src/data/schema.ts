@@ -15,6 +15,8 @@ export interface AircraftSpec {
   emptyMassKg: number;
   maxLoadFactor: number;
   fuelBurnKgPerS: number;
+  maxLandingSinkMs: number;   // max vertical speed at touchdown on a runway, m/s
+  maxLandingSpeedMs: number;  // max airspeed at touchdown on a runway, m/s
   verified: boolean;
 }
 
@@ -103,7 +105,8 @@ function checkRecord(
 export function validateGameData(raw: unknown): GameData {
   if (!isRec(raw)) throw new DataError('datos: se esperaba un objeto');
   checkRecord('aircraft', raw.aircraft,
-    ['maxSpeedMs', 'stallSpeedMs', 'fuelCapacityKg', 'thrustN', 'emptyMassKg', 'maxLoadFactor', 'fuelBurnKgPerS'], []);
+    ['maxSpeedMs', 'stallSpeedMs', 'fuelCapacityKg', 'thrustN', 'emptyMassKg', 'maxLoadFactor', 'fuelBurnKgPerS',
+      'maxLandingSinkMs', 'maxLandingSpeedMs'], []);
   checkRecord('weapons', raw.weapons, ['massKg', 'armingTimeS', 'blastRadiusM'], []);
   checkRecord('defenses', raw.defenses, ['rangeM'], ['kind']);
   checkRecord('airfields', raw.airfields,

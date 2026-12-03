@@ -9,6 +9,8 @@
     "emptyMassKg": 4700,
     "maxLoadFactor": 6,
     "fuelBurnKgPerS": 0.8,
+    "maxLandingSinkMs": 4,
+    "maxLandingSpeedMs": 95,
     "verified": false
   }
 }
