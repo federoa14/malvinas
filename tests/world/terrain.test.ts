@@ -23,15 +23,19 @@ describe('terrain', () => {
   });
 
   it('test_determinista', () => {
-    for (const [x, z] of [[1234, -5678], [15_000, 3_000], [-712_000, 11_000]]) {
-      expect(heightAt(x, z)).toBe(heightAt(x, z));
-    }
+    // Pinned value: guards against change across processes/runs.
+    expect(heightAt(15_000, 3_000)).toBeCloseTo(216.6888739766525, 6);
   });
 
   it('test_pista_plana_y_sobre_el_mar', () => {
     const r = RIO_GALLEGOS_RUNWAY;
     expect(onRunway(r.x, r.z)).toBe(true);
     expect(onRunway(r.x + 50_000, r.z)).toBe(false);
+    // Just outside the runway width (perpendicular to heading).
+    const ah = (r.headingDeg * Math.PI) / 180;
+    const off = r.widthM / 2 + 5;
+    expect(onRunway(r.x + Math.cos(ah) * off, r.z + Math.sin(ah) * off)).toBe(false);
+    expect(onRunway(r.x - Math.cos(ah) * off, r.z - Math.sin(ah) * off)).toBe(false);
     const h0 = heightAt(r.x, r.z);
     expect(h0).toBeGreaterThan(0);
     const a = (r.headingDeg * Math.PI) / 180;

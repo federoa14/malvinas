@@ -18,4 +18,11 @@ describe('loadGameData', () => {
     const bad = { ...data, aircraft: { a4b: sinVerified } };
     expect(() => validateGameData(bad)).toThrow(DataError);
   });
+
+  it('test_rechaza_aerodromo_sin_campo_verified', () => {
+    const data = loadGameData();
+    const { verified: _v, ...sin } = data.airfields['rioGallegos'];
+    expect(() => validateGameData({ ...data, airfields: { rioGallegos: sin } })).toThrow(DataError);
+    expect(data.airfields['rioGallegos'].verified).toBe(false);
+  });
 });

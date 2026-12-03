@@ -35,6 +35,18 @@ export interface DefenseSpec {
   verified: boolean;
 }
 
+export interface AirfieldSpec {
+  id: string;
+  name: string;
+  x: number;
+  z: number;
+  headingDeg: number;
+  lengthM: number;
+  widthM: number;
+  elevationM: number;
+  verified: boolean;
+}
+
 export interface MissionPhase {
   id: string;
   name: string;
@@ -51,6 +63,7 @@ export interface GameData {
   aircraft: Record<string, AircraftSpec>;
   weapons: Record<string, WeaponSpec>;
   defenses: Record<string, DefenseSpec>;
+  airfields: Record<string, AirfieldSpec>;
   mission: MissionSpec;
 }
 
@@ -93,6 +106,8 @@ export function validateGameData(raw: unknown): GameData {
     ['maxSpeedMs', 'stallSpeedMs', 'fuelCapacityKg', 'thrustN', 'emptyMassKg', 'maxLoadFactor', 'fuelBurnKgPerS'], []);
   checkRecord('weapons', raw.weapons, ['massKg', 'armingTimeS', 'blastRadiusM'], []);
   checkRecord('defenses', raw.defenses, ['rangeM'], ['kind']);
+  checkRecord('airfields', raw.airfields,
+    ['x', 'z', 'headingDeg', 'lengthM', 'widthM', 'elevationM'], []);
   checkEntry('mission', raw.mission, [], ['id', 'name']);
   const phases = (raw.mission as Rec).phases;
   if (!Array.isArray(phases) || phases.length === 0) {

@@ -16,19 +16,25 @@
  * Patagonian mainland west of x ~ -655 km with Rio Gallegos near x ~ -712 km.
  */
 
+import { loadGameData } from '../data/load';
+
 export const SEA_LEVEL = 0;
 
-/** Runway at Rio Gallegos. Values are placeholders, UNVERIFIED. */
+/**
+ * Runway at Rio Gallegos, read from data/airfields.json (verified: false,
+ * placeholder values). headingDeg: 0 = north (-z), 90 = east (+x).
+ */
+const AIRFIELD = loadGameData().airfields['rioGallegos'];
 export const RIO_GALLEGOS_RUNWAY = {
-  x: -712_000,
-  z: 11_000,
-  headingDeg: 70, // 0 = north (-z), 90 = east (+x); unverified
-  lengthM: 3_000, // unverified
-  widthM: 60, // unverified
+  x: AIRFIELD.x,
+  z: AIRFIELD.z,
+  headingDeg: AIRFIELD.headingDeg,
+  lengthM: AIRFIELD.lengthM,
+  widthM: AIRFIELD.widthM,
 };
 
-/** Flat elevation of the runway (m above sea level); unverified placeholder. */
-const RUNWAY_ELEVATION_M = 20;
+/** Flat elevation of the runway (m above sea level), from the data file. */
+const RUNWAY_ELEVATION_M = AIRFIELD.elevationM;
 /** Distance over which terrain blends from runway flat to natural relief. */
 const RUNWAY_BLEND_M = 800;
 
