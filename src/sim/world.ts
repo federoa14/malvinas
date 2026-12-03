@@ -1,7 +1,9 @@
+import type { ShipKind } from '../data/schema';
 import type { FlightState, Vec3 } from './flight';
 
 export interface ShipState {
   id: string;
+  kind: ShipKind;
   position: Vec3;
   velocity: Vec3;
   hp: number;

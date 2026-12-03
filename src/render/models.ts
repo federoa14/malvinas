@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { loadGameData } from '../data/load';
+import type { ShipClassSpec, ShipKind } from '../data/schema';
 
 /**
  * Procedural models. Forward is -z, up is +y, right is +x, units are metres.
@@ -117,43 +119,37 @@ export function buildSkyhawk(): THREE.Group {
   return g;
 }
 
-export const SHIP_KINDS = ['frigate', 'destroyer', 'transport'] as const;
-export type ShipKind = (typeof SHIP_KINDS)[number];
+export const SHIP_KINDS: readonly ShipKind[] = ['frigate', 'destroyer', 'transport'];
 
-/** Rough class guess from a scenario ship id. */
-export function shipKindFromId(id: string): ShipKind {
-  const s = id.toLowerCase();
-  if (/(destroy|destructor|type42|sheffield|coventry)/.test(s)) return 'destroyer';
-  if (/(transport|landing|lsl|galahad|fearless|logistic|atlantic|canberra|rfa|sir)/.test(s)) return 'transport';
-  return 'frigate';
-}
-
-interface ShipDef {
-  length: number; beam: number; freeboard: number; draft: number;
-  hull: number; sup: number;
-  supLen: number; supH: number; supZ: number;
-  mast: number; funnels: number; deckBlock?: boolean; gun: boolean;
-}
-
-const DEFS: Record<ShipKind, ShipDef> = {
-  frigate: { length: 117, beam: 13, freeboard: 6, draft: 4, hull: 0x7d858c, sup: 0x8b9298, supLen: 38, supH: 8, supZ: 5, mast: 18, funnels: 1, gun: true },
-  destroyer: { length: 125, beam: 14.5, freeboard: 7, draft: 5, hull: 0x747c84, sup: 0x848b92, supLen: 44, supH: 10, supZ: 0, mast: 24, funnels: 2, gun: true },
-  transport: { length: 126, beam: 18, freeboard: 8, draft: 4.5, hull: 0x4d5a52, sup: 0xb0b4b6, supLen: 22, supH: 14, supZ: 40, mast: 16, funnels: 1, deckBlock: true, gun: false },
+const COLORS: Record<ShipKind, { hull: number; sup: number }> = {
+  frigate: { hull: 0x7d858c, sup: 0x8b9298 },
+  destroyer: { hull: 0x747c84, sup: 0x848b92 },
+  transport: { hull: 0x4d5a52, sup: 0xb0b4b6 },
 };
 
-export function buildShip(kind: string): THREE.Group {
-  const k: ShipKind = (SHIP_KINDS as readonly string[]).includes(kind) ? (kind as ShipKind) : shipKindFromId(kind);
-  const d = DEFS[k];
+let shipClasses: Record<string, ShipClassSpec> | null = null;
+function classSpec(kind: ShipKind): ShipClassSpec {
+  shipClasses ??= loadGameData().shipClasses;
+  const c = Object.values(shipClasses).find((s) => s.kind === kind);
+  if (!c) throw new Error(`clase de buque desconocida: ${kind}`);
+  return c;
+}
+
+/** Ship model for a class kind; dimensions come from data/ships.json. Origin at waterline, bow at -z. */
+export function buildShip(kind: ShipKind): THREE.Group {
+  const c = classSpec(kind);
+  const k = c.kind;
   const g = new THREE.Group();
   g.name = `ship_${k}`;
-  const hullM = mat(d.hull, 0.8, 0.15);
-  const supM = mat(d.sup, 0.8, 0.1);
+  const hullM = mat(COLORS[k].hull, 0.8, 0.15);
+  const supM = mat(COLORS[k].sup, 0.8, 0.1);
   const dark = mat(0x2b2e31, 0.9);
-  const H = d.freeboard + d.draft;
+  const freeboard = c.freeboardM;
+  const H = c.freeboardM + c.draftM;
+  const supH = c.superHeightM, supLen = c.superLenM, supZ = c.superZM;
 
-  // Hull: tapered prism with pointed bow (-z).
-  const hw = d.beam / 2;
-  const L = d.length / 2;
+  const hw = c.beamM / 2;
+  const L = c.lengthM / 2;
   const outline = new THREE.Shape([
     new THREE.Vector2(-hw, L), new THREE.Vector2(hw, L), new THREE.Vector2(hw, -L * 0.45),
     new THREE.Vector2(hw * 0.55, -L * 0.85), new THREE.Vector2(0, -L),
@@ -161,37 +157,44 @@ export function buildShip(kind: string): THREE.Group {
   ]);
   const hullGeo = new THREE.ExtrudeGeometry(outline, { depth: H, bevelEnabled: false });
   hullGeo.rotateX(Math.PI / 2); // extrusion goes down, outline y -> z
-  hullGeo.translate(0, d.freeboard, 0);
-  const hull = part('hull', hullGeo, hullM);
-  g.add(hull);
-  const stripe = part('hull_boot', new THREE.BoxGeometry(d.beam + 0.1, 0.8, d.length * 0.8), mat(0x7a2e25, 0.9), [0, 0.2, 0]);
-  g.add(stripe);
+  hullGeo.translate(0, freeboard, 0);
+  g.add(part('hull', hullGeo, hullM));
+  g.add(part('hull_boot', new THREE.BoxGeometry(c.beamM + 0.1, 0.8, c.lengthM * 0.8), mat(0x7a2e25, 0.9), [0, 0.2, 0]));
 
-  const supBottom = d.freeboard;
-  g.add(part('superstructure', new THREE.BoxGeometry(d.beam * 0.62, d.supH, d.supLen), supM, [0, supBottom + d.supH / 2, d.supZ]));
-  g.add(part('superstructure_bridge', new THREE.BoxGeometry(d.beam * 0.7, 2.6, d.supLen * 0.28), dark, [0, supBottom + d.supH - 1.8, d.supZ - d.supLen * 0.3]));
+  g.add(part('superstructure', new THREE.BoxGeometry(c.beamM * 0.62, supH, supLen), supM, [0, freeboard + supH / 2, supZ]));
+  g.add(part('superstructure_bridge', new THREE.BoxGeometry(c.beamM * 0.7, 2.6, supLen * 0.28), dark, [0, freeboard + supH - 1.8, supZ - supLen * 0.3]));
 
-  g.add(part('mast', new THREE.CylinderGeometry(0.25, 0.4, d.mast, 6), dark, [0, supBottom + d.supH + d.mast / 2, d.supZ - d.supLen * 0.1]));
-  g.add(part('mast_yard', new THREE.BoxGeometry(5, 0.2, 0.2), dark, [0, supBottom + d.supH + d.mast * 0.7, d.supZ - d.supLen * 0.1]));
+  const mz = supZ - supLen * 0.1;
+  g.add(part('mast', new THREE.CylinderGeometry(0.25, 0.4, c.mastHeightM, 6), dark, [0, freeboard + supH + c.mastHeightM / 2, mz]));
+  g.add(part('mast_yard', new THREE.BoxGeometry(5, 0.2, 0.2), dark, [0, freeboard + supH + c.mastHeightM * 0.7, mz]));
 
-  for (let i = 0; i < d.funnels; i++) {
-    const z = d.supZ + d.supLen * 0.2 + i * 12;
-    const f = part('funnel', new THREE.CylinderGeometry(1.7, 2.1, 6, 12), mat(0x3a3f44, 0.8), [0, supBottom + d.supH + 3, z]);
-    g.add(f);
-    g.add(part('funnel_cap', new THREE.CylinderGeometry(1.75, 1.75, 0.5, 12), dark, [0, supBottom + d.supH + 6.2, z]));
+  for (let i = 0; i < c.funnels; i++) {
+    const z = supZ + supLen * 0.2 + i * 12;
+    g.add(part('funnel', new THREE.CylinderGeometry(1.7, 2.1, 6, 12), mat(0x3a3f44, 0.8), [0, freeboard + supH + 3, z]));
+    g.add(part('funnel_cap', new THREE.CylinderGeometry(1.75, 1.75, 0.5, 12), dark, [0, freeboard + supH + 6.2, z]));
   }
 
-  if (d.gun) {
-    g.add(part('gun_mount', new THREE.CylinderGeometry(1.5, 1.8, 1.6, 10), hullM, [0, d.freeboard + 0.8, -L * 0.55]));
-    const barrel = part('gun_barrel', new THREE.CylinderGeometry(0.15, 0.2, 4.5, 8), dark, [0, d.freeboard + 1.7, -L * 0.55 - 2.4]);
+  for (let i = 0; i < c.gunMounts; i++) {
+    const z = -L * 0.55 + i * 6;
+    g.add(part('gun_mount', new THREE.CylinderGeometry(1.5, 1.8, 1.6, 10), hullM, [0, freeboard + 0.8, z]));
+    const barrel = part('gun_barrel', new THREE.CylinderGeometry(0.15, 0.2, 4.5, 8), dark, [0, freeboard + 1.7, z - 2.4]);
     barrel.rotation.x = Math.PI / 2;
     g.add(barrel);
   }
-  if (d.deckBlock) {
-    // Flat cargo deck aft with hatches and a helicopter spot.
-    g.add(part('deck_cargo', new THREE.BoxGeometry(d.beam * 0.8, 1.2, 36), mat(0x6b6a5c, 0.9), [0, d.freeboard + 0.6, -L * 0.35]));
-    g.add(part('deck_crane', new THREE.BoxGeometry(0.6, 9, 0.6), dark, [d.beam * 0.3, d.freeboard + 4.5, -L * 0.1]));
-    g.add(part('deck_helipad', new THREE.CylinderGeometry(7, 7, 0.2, 20), mat(0x55585a, 0.9), [0, d.freeboard + 0.1, L * 0.82]));
+  if (c.cargoDeckM > 0) {
+    g.add(part('deck_cargo', new THREE.BoxGeometry(c.beamM * 0.8, 1.2, c.cargoDeckM), mat(0x6b6a5c, 0.9), [0, freeboard + 0.6, -L * 0.35]));
+    g.add(part('deck_crane', new THREE.BoxGeometry(0.6, 9, 0.6), dark, [c.beamM * 0.3, freeboard + 4.5, -L * 0.1]));
+    g.add(part('deck_helipad', new THREE.CylinderGeometry(7, 7, 0.2, 20), mat(0x55585a, 0.9), [0, freeboard + 0.1, L * 0.82]));
   }
   return g;
+}
+
+/** Release geometries and materials of a model built here. */
+export function disposeObject(o: THREE.Object3D): void {
+  o.traverse((n) => {
+    const m = n as THREE.Mesh;
+    if (!m.isMesh) return;
+    m.geometry.dispose();
+    for (const mt of Array.isArray(m.material) ? m.material : [m.material]) mt.dispose();
+  });
 }

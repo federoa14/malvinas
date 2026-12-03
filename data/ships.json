@@ -1,0 +1,12 @@
+{
+  "shipClasses": {
+    "frigate": { "id": "frigate", "name": "Fragata (clase genérica)", "kind": "frigate", "lengthM": 117, "beamM": 13, "freeboardM": 6, "draftM": 4, "superLenM": 38, "superHeightM": 8, "superZM": 5, "mastHeightM": 18, "funnels": 1, "gunMounts": 1, "cargoDeckM": 0, "verified": false },
+    "destroyer": { "id": "destroyer", "name": "Destructor (clase genérica)", "kind": "destroyer", "lengthM": 125, "beamM": 14.5, "freeboardM": 7, "draftM": 5, "superLenM": 44, "superHeightM": 10, "superZM": 0, "mastHeightM": 24, "funnels": 2, "gunMounts": 1, "cargoDeckM": 0, "verified": false },
+    "transport": { "id": "transport", "name": "Buque de desembarco/transporte (clase genérica)", "kind": "transport", "lengthM": 126, "beamM": 18, "freeboardM": 8, "draftM": 4.5, "superLenM": 22, "superHeightM": 14, "superZM": 40, "mastHeightM": 16, "funnels": 1, "gunMounts": 0, "cargoDeckM": 36, "verified": false }
+  },
+  "missionShips": {
+    "ship_a": { "id": "ship_a", "name": "Buque A (ficticio)", "kind": "frigate", "verified": false },
+    "ship_b": { "id": "ship_b", "name": "Buque B (ficticio)", "kind": "destroyer", "verified": false },
+    "ship_c": { "id": "ship_c", "name": "Buque C (ficticio)", "kind": "transport", "verified": false }
+  }
+}

@@ -1,25 +1,100 @@
 import { describe, it, expect } from 'vitest';
-import { createGameScene } from '../../src/render/scene';
+import * as THREE from 'three';
+import {
+  createGameScene, buildTerrainGeometry, buildSkyDome, lodSegments,
+  FOG_FAR_M, TERRAIN_EXTENT_M,
+} from '../../src/render/scene';
 import { initialFlight } from '../../src/sim/flight';
 import { loadGameData } from '../../src/data/load';
 import type { WorldState } from '../../src/sim/world';
 
+const world = (extra: Partial<WorldState> = {}): WorldState => ({
+  time: 1,
+  flight: initialFlight(Object.values(loadGameData().aircraft)[0], { altitude: 800 }),
+  bombs: [], tanker: null, defenses: [], ships: [], ...extra,
+});
+
 describe('createGameScene', () => {
-  it('update crea terreno, buques y mueve la camara sin WebGL', () => {
-    const spec = Object.values(loadGameData().aircraft)[0];
+  it('modelo de buque segun kind (ids sin pistas) y orientado por la velocidad', () => {
     const gs = createGameScene();
-    const flight = initialFlight(spec, { altitude: 800 });
-    const w: WorldState = {
-      time: 1, flight, bombs: [], tanker: null, defenses: [],
-      ships: [{ id: 'destroyer-1', position: { x: 500, y: 0, z: -3000 }, velocity: { x: 5, y: 0, z: 0 }, hp: 100 }],
-    };
+    gs.update(world({
+      ships: [
+        { id: 'x1', kind: 'transport', position: { x: 500, y: 0, z: -3000 }, velocity: { x: 5, y: 0, z: 0 }, hp: 100 },
+        { id: 'x2', kind: 'destroyer', position: { x: -500, y: 0, z: -3000 }, velocity: { x: 0, y: 0, z: 5 }, hp: 100 },
+      ],
+    }));
+    const t = gs.scene.getObjectByName('ship_transport')!;
+    const d = gs.scene.getObjectByName('ship_destroyer')!;
+    expect(t).toBeTruthy();
+    expect(d).toBeTruthy();
+    expect(gs.scene.getObjectByName('ship_frigate')).toBeUndefined();
+    const fwd = (o: THREE.Object3D) => new THREE.Vector3(0, 0, -1).transformDirection(o.matrixWorld.copy(o.matrix));
+    t.updateMatrix(); d.updateMatrix();
+    expect(fwd(t).x).toBeCloseTo(1, 5);  // moving +x -> bow toward +x
+    expect(fwd(d).z).toBeCloseTo(1, 5);  // moving +z (south) -> bow toward +z
+    gs.dispose();
+  });
+
+  it('terreno alrededor del jugador, camara por modo y buque eliminado se retira', () => {
+    const gs = createGameScene();
+    const w = world({ ships: [{ id: 'q', kind: 'frigate', position: { x: 0, y: 0, z: -3000 }, velocity: { x: 0, y: 0, z: 0 }, hp: 100 }] });
     gs.update(w);
-    expect(gs.scene.getObjectByName('terrain')!.children.length).toBeGreaterThan(20);
-    expect(gs.scene.getObjectByName('ship_destroyer')).toBeTruthy();
+    expect(gs.scene.getObjectByName('terrain')!.children.length).toBe(49);
     expect(gs.camera.position.y).toBeGreaterThan(800);
     const before = gs.camera.position.clone();
     gs.toggleCamera();
     gs.update(w);
     expect(gs.camera.position.distanceTo(before)).toBeGreaterThan(10);
+    w.ships[0].hp = 0;
+    gs.update(w);
+    expect(gs.scene.getObjectByName('ship_frigate')).toBeUndefined();
+    gs.dispose();
+  });
+
+  it('el cielo sigue a la camara, sin niebla ni escritura de profundidad', () => {
+    const gs = createGameScene();
+    gs.update(world());
+    const sky = gs.scene.getObjectByName('sky') as THREE.Mesh;
+    expect(sky.position.distanceTo(gs.camera.position)).toBeCloseTo(0, 5);
+    const m = sky.material as THREE.MeshBasicMaterial;
+    expect(m.fog).toBe(false);
+    expect(m.depthWrite).toBe(false);
+    expect(m.side).toBe(THREE.BackSide);
+    expect(gs.scene.background).not.toBeInstanceOf(THREE.Texture);
+    gs.dispose();
+  });
+});
+
+describe('cielo y terreno', () => {
+  it('el domo es mas claro en el horizonte que en el cenit', () => {
+    const geo = buildSkyDome().geometry;
+    const pos = geo.attributes.position, col = geo.attributes.color;
+    let topR = 0, horR = 0, ty = -Infinity, hy = Infinity;
+    for (let i = 0; i < pos.count; i++) {
+      const y = pos.getY(i);
+      if (y > ty) { ty = y; topR = col.getX(i); }
+      if (Math.abs(y) < hy) { hy = Math.abs(y); horR = col.getX(i); }
+    }
+    expect(horR).toBeGreaterThan(topR + 0.2); // paler (more red) at the horizon than the blue zenith
+  });
+
+  it('cada chunk lleva falda (skirt) bajo el borde', () => {
+    for (const segs of [12, 24]) {
+      const g = buildTerrainGeometry(0, 0, 4000, segs);
+      const grid = (segs + 1) ** 2;
+      expect(g.userData.skirtVertices).toBe(4 * segs);
+      expect(g.attributes.position.count).toBe(grid + 4 * segs);
+      const p = g.attributes.position;
+      // each skirt vertex sits directly below a border vertex
+      for (let i = 0; i < segs; i++) expect(p.getY(grid + i)).toBeLessThan(p.getY(i) - 50);
+    }
+    expect(lodSegments(0)).not.toBe(lodSegments(3));
+  });
+
+  it('niebla opaca antes del borde del terreno', () => {
+    expect(FOG_FAR_M).toBeLessThanOrEqual(TERRAIN_EXTENT_M);
+    const gs = createGameScene();
+    expect((gs.scene.fog as THREE.Fog).far).toBeLessThanOrEqual(TERRAIN_EXTENT_M);
+    gs.dispose();
   });
 });

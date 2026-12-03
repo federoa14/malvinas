@@ -1,29 +1,40 @@
 import * as THREE from 'three';
+import type { ShipKind } from '../data/schema';
 import type { WorldState } from '../sim/world';
 import { heightAt } from '../world/terrain';
-import { buildShip, buildSkyhawk, shipKindFromId } from './models';
+import { buildShip, buildSkyhawk, disposeObject } from './models';
 import { attitude, poseFor, type CameraMode } from './cameras';
 
 const FOG_COLOR = 0xaab8c4;
 const CHUNK = 4000;       // chunk edge, m
 const RINGS = 3;          // chunks visible each side of the player
 const SEA_SIZE = 120000;
+const SKIRT_M = 80;       // skirt depth hiding LOD cracks between chunks
+const SKY_RADIUS = 40000;
+/** Guaranteed terrain extent around the player (worst case: player on a chunk edge). */
+export const TERRAIN_EXTENT_M = RINGS * CHUNK;
+/** Fog is fully opaque before the terrain edge, so the edge is never visible. */
+export const FOG_FAR_M = TERRAIN_EXTENT_M - 1000;
+export const FOG_NEAR_M = 3000;
 
-function skyTexture(): THREE.Texture {
-  const c = document.createElement('canvas');
-  c.width = 4; c.height = 256;
-  const ctx = c.getContext('2d');
-  if (ctx) {
-    const gr = ctx.createLinearGradient(0, 0, 0, 256);
-    gr.addColorStop(0, '#2f5d8f');
-    gr.addColorStop(0.55, '#7fa6c8');
-    gr.addColorStop(1, '#c9d4dc');
-    ctx.fillStyle = gr;
-    ctx.fillRect(0, 0, 4, 256);
+/** Sky dome: BackSide sphere with a vertex-colour zenith-to-horizon gradient. DOM-free. */
+export function buildSkyDome(): THREE.Mesh {
+  const geo = new THREE.SphereGeometry(SKY_RADIUS, 24, 16);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  const colors = new Float32Array(pos.count * 3);
+  const zenith = new THREE.Color(0x2f5d8f), mid = new THREE.Color(0x7fa6c8), horizon = new THREE.Color(0xc9d4dc);
+  const c = new THREE.Color();
+  for (let i = 0; i < pos.count; i++) {
+    const t = Math.max(0, pos.getY(i) / SKY_RADIUS); // 0 at horizon and below, 1 at zenith
+    if (t < 0.35) c.copy(horizon).lerp(mid, t / 0.35); else c.copy(mid).lerp(zenith, (t - 0.35) / 0.65);
+    colors[i * 3] = c.r; colors[i * 3 + 1] = c.g; colors[i * 3 + 2] = c.b;
   }
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false }));
+  mesh.name = 'sky';
+  mesh.renderOrder = -1;
+  mesh.frustumCulled = false;
+  return mesh;
 }
 
 /** Height-tinted colour: steppe, scrub and bare ground; beach near sea level. */
@@ -33,29 +44,60 @@ function terrainColor(h: number, out: THREE.Color): THREE.Color {
   return out.setHex(0x857a52).lerp(new THREE.Color(0x6c675a), Math.min(1, (h - 60) / 300));
 }
 
-/** Terrain chunk sampled from heightAt; resolution drops with ring distance (LOD). */
-export function buildTerrainChunk(cx: number, cz: number, size: number, segs: number): THREE.Mesh {
-  const geo = new THREE.PlaneGeometry(size, size, segs, segs);
-  geo.rotateX(-Math.PI / 2);
-  const pos = geo.attributes.position as THREE.BufferAttribute;
-  const colors = new Float32Array(pos.count * 3);
-  const col = new THREE.Color();
+/**
+ * Terrain chunk geometry sampled from heightAt, local coordinates centred on the chunk.
+ * A skirt (vertical strip dropping SKIRT_M) runs round the border so that neighbouring
+ * chunks with different segment counts show no cracks.
+ */
+export function buildTerrainGeometry(cx: number, cz: number, size: number, segs: number): THREE.BufferGeometry {
+  const n = segs + 1;
   const x0 = cx * size + size / 2;
   const z0 = cz * size + size / 2;
-  for (let i = 0; i < pos.count; i++) {
-    const x = x0 + pos.getX(i);
-    const z = z0 + pos.getZ(i);
-    const h = heightAt(x, z);
-    pos.setY(i, Math.max(h, -2));
-    terrainColor(h, col);
-    colors[i * 3] = col.r; colors[i * 3 + 1] = col.g; colors[i * 3 + 2] = col.b;
+  const grid = n * n;
+  const border: number[] = []; // grid indices around the perimeter, in loop order
+  for (let i = 0; i < segs; i++) border.push(i);                       // top row
+  for (let j = 0; j < segs; j++) border.push(j * n + segs);            // right column
+  for (let i = segs; i > 0; i--) border.push(segs * n + i);            // bottom row (reversed)
+  for (let j = segs; j > 0; j--) border.push(j * n);                   // left column (reversed)
+  const total = grid + border.length;
+  const positions = new Float32Array(total * 3);
+  const colors = new Float32Array(total * 3);
+  const col = new THREE.Color();
+  for (let j = 0; j < n; j++) {
+    for (let i = 0; i < n; i++) {
+      const k = j * n + i;
+      const lx = (i / segs - 0.5) * size, lz = (j / segs - 0.5) * size;
+      const h = heightAt(x0 + lx, z0 + lz);
+      positions.set([lx, Math.max(h, -2), lz], k * 3);
+      terrainColor(h, col);
+      colors.set([col.r, col.g, col.b], k * 3);
+    }
   }
+  border.forEach((src, b) => {
+    const k = grid + b;
+    positions.set([positions[src * 3], positions[src * 3 + 1] - SKIRT_M, positions[src * 3 + 2]], k * 3);
+    colors.set([colors[src * 3], colors[src * 3 + 1], colors[src * 3 + 2]], k * 3);
+  });
+  const idx: number[] = [];
+  for (let j = 0; j < segs; j++) {
+    for (let i = 0; i < segs; i++) {
+      const a = j * n + i, b = a + 1, c = a + n, d = c + 1;
+      idx.push(a, c, b, b, c, d);
+    }
+  }
+  for (let b = 0; b < border.length; b++) {
+    const s0 = border[b], s1 = border[(b + 1) % border.length];
+    const k0 = grid + b, k1 = grid + ((b + 1) % border.length);
+    idx.push(s0, k0, s1, s1, k0, k1);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geo.setIndex(idx);
   geo.computeVertexNormals();
-  const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 }));
-  mesh.position.set(x0, 0, z0);
-  mesh.name = `terrain_${cx}_${cz}`;
-  return mesh;
+  geo.userData.gridVertices = grid;
+  geo.userData.skirtVertices = border.length;
+  return geo;
 }
 
 export function lodSegments(ring: number): number {
@@ -68,11 +110,15 @@ export function createGameScene(): {
   update(state: WorldState): void;
   setCameraMode(mode: CameraMode): void;
   toggleCamera(): CameraMode;
+  dispose(): void;
   readonly cameraMode: CameraMode;
 } {
   const scene = new THREE.Scene();
-  scene.background = skyTexture();
-  scene.fog = new THREE.Fog(FOG_COLOR, 6000, 22000);
+  scene.background = new THREE.Color(FOG_COLOR);
+  scene.fog = new THREE.Fog(FOG_COLOR, FOG_NEAR_M, FOG_FAR_M);
+  const sky = buildSkyDome();
+  scene.add(sky);
+  const terrainMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0, side: THREE.DoubleSide });
 
   const camera = new THREE.PerspectiveCamera(65, 16 / 9, 1, 60000);
 
@@ -103,6 +149,7 @@ export function createGameScene(): {
   const bombGeo = new THREE.CapsuleGeometry(0.2, 0.9, 3, 8);
   const bombMat = new THREE.MeshStandardMaterial({ color: 0x8a7c58, roughness: 0.8 });
   let tankerMesh: THREE.Group | null = null;
+  const kindOf = new Map<string, ShipKind>();
   let mode: CameraMode = 'cockpit';
 
   function updateTerrain(px: number, pz: number) {
@@ -118,7 +165,9 @@ export function createGameScene(): {
         const cur = chunks.get(key);
         if (cur && cur.segs === segs) continue;
         if (cur) { terrain.remove(cur.mesh); cur.mesh.geometry.dispose(); }
-        const mesh = buildTerrainChunk(cx, cz, CHUNK, segs);
+        const mesh = new THREE.Mesh(buildTerrainGeometry(cx, cz, CHUNK, segs), terrainMat);
+        mesh.position.set(cx * CHUNK + CHUNK / 2, 0, cz * CHUNK + CHUNK / 2);
+        mesh.name = `terrain_${cx}_${cz}`;
         terrain.add(mesh);
         chunks.set(key, { mesh, segs });
       }
@@ -144,7 +193,7 @@ export function createGameScene(): {
   function sync<T extends THREE.Object3D>(map: Map<string, T>, ids: string[], make: (id: string) => T) {
     const set = new Set(ids);
     for (const id of ids) if (!map.has(id)) { const o = make(id); map.set(id, o); scene.add(o); }
-    for (const [id, o] of map) if (!set.has(id)) { scene.remove(o); map.delete(id); }
+    for (const [id, o] of map) if (!set.has(id)) { scene.remove(o); disposeObject(o); map.delete(id); }
   }
 
   function update(state: WorldState): void {
@@ -156,7 +205,8 @@ export function createGameScene(): {
     aircraft.quaternion.copy(attitude(f));
     aircraft.visible = mode === 'chase';
 
-    sync(shipMeshes, state.ships.filter((s) => s.hp > 0).map((s) => s.id), (id) => buildShip(shipKindFromId(id)));
+    for (const s of state.ships) kindOf.set(s.id, s.kind);
+    sync(shipMeshes, state.ships.filter((s) => s.hp > 0).map((s) => s.id), (id) => buildShip(kindOf.get(id) ?? 'frigate'));
     for (const s of state.ships) {
       const m = shipMeshes.get(s.id);
       if (!m) continue;
@@ -178,11 +228,12 @@ export function createGameScene(): {
       tankerMesh.position.set(state.tanker.position.x, state.tanker.position.y, state.tanker.position.z);
       const v = state.tanker.velocity;
       tankerMesh.rotation.y = Math.atan2(-v.x, -v.z);
-    } else if (tankerMesh) { scene.remove(tankerMesh); tankerMesh = null; }
+    } else if (tankerMesh) { scene.remove(tankerMesh); disposeObject(tankerMesh); tankerMesh = null; }
 
     const pose = poseFor(mode, f);
     camera.position.copy(pose.position);
     camera.quaternion.copy(pose.quaternion);
+    sky.position.copy(camera.position);
   }
 
   return {
@@ -190,5 +241,15 @@ export function createGameScene(): {
     setCameraMode(m) { mode = m; },
     toggleCamera() { mode = mode === 'cockpit' ? 'chase' : 'cockpit'; return mode; },
     get cameraMode() { return mode; },
+    dispose() {
+      for (const c of chunks.values()) c.mesh.geometry.dispose();
+      chunks.clear();
+      terrainMat.dispose();
+      seaGeo.dispose(); (sea.material as THREE.Material).dispose();
+      sky.geometry.dispose(); (sky.material as THREE.Material).dispose();
+      bombGeo.dispose(); bombMat.dispose();
+      for (const o of [aircraft, tankerMesh, ...shipMeshes.values()]) if (o) disposeObject(o);
+      shipMeshes.clear(); bombMeshes.clear(); tankerMesh = null;
+    },
   };
 }

@@ -25,4 +25,16 @@ describe('loadGameData', () => {
     expect(() => validateGameData({ ...data, airfields: { rioGallegos: sin } })).toThrow(DataError);
     expect(data.airfields['rioGallegos'].verified).toBe(false);
   });
+
+  it('test_rechaza_buque_sin_verified_y_clase_desconocida', () => {
+    const data = loadGameData();
+    const { verified: _v, ...sin } = data.shipClasses['frigate'];
+    expect(() => validateGameData({ ...data, shipClasses: { frigate: sin } })).toThrow(DataError);
+    const { verified: _w, ...sinM } = data.missionShips['ship_a'];
+    expect(() => validateGameData({ ...data, missionShips: { ship_a: sinM } })).toThrow(DataError);
+    const bad = { ...data.missionShips['ship_a'], kind: 'submarine' };
+    expect(() => validateGameData({ ...data, missionShips: { ship_a: bad } })).toThrow(DataError);
+    expect(data.shipClasses['frigate'].verified).toBe(false);
+    expect(Object.keys(data.missionShips).length).toBeGreaterThan(0);
+  });
 });

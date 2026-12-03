@@ -61,13 +61,44 @@ export interface MissionSpec {
   verified: boolean;
 }
 
+export type ShipKind = 'frigate' | 'destroyer' | 'transport';
+
+export interface ShipClassSpec {
+  id: string;
+  name: string;
+  kind: ShipKind;
+  lengthM: number;
+  beamM: number;
+  freeboardM: number;
+  draftM: number;
+  superLenM: number;
+  superHeightM: number;
+  superZM: number;
+  mastHeightM: number;
+  funnels: number;
+  gunMounts: number;
+  cargoDeckM: number;   // length of the cargo deck block, 0 = none
+  verified: boolean;
+}
+
+export interface MissionShipSpec {
+  id: string;
+  name: string;
+  kind: ShipKind;
+  verified: boolean;
+}
+
 export interface GameData {
+  shipClasses: Record<string, ShipClassSpec>;
+  missionShips: Record<string, MissionShipSpec>;
   aircraft: Record<string, AircraftSpec>;
   weapons: Record<string, WeaponSpec>;
   defenses: Record<string, DefenseSpec>;
   airfields: Record<string, AirfieldSpec>;
   mission: MissionSpec;
 }
+
+const SHIP_KIND_LIST: ShipKind[] = ['frigate', 'destroyer', 'transport'];
 
 type Rec = Record<string, unknown>;
 
@@ -111,6 +142,17 @@ export function validateGameData(raw: unknown): GameData {
   checkRecord('defenses', raw.defenses, ['rangeM'], ['kind']);
   checkRecord('airfields', raw.airfields,
     ['x', 'z', 'headingDeg', 'lengthM', 'widthM', 'elevationM'], []);
+  checkRecord('shipClasses', raw.shipClasses,
+    ['lengthM', 'beamM', 'freeboardM', 'draftM', 'superLenM', 'superHeightM', 'superZM', 'mastHeightM',
+      'funnels', 'gunMounts', 'cargoDeckM'], ['kind']);
+  checkRecord('missionShips', raw.missionShips, [], ['kind']);
+  for (const group of ['shipClasses', 'missionShips'] as const) {
+    for (const [key, e] of Object.entries(raw[group] as Rec)) {
+      if (!SHIP_KIND_LIST.includes((e as Rec).kind as ShipKind)) {
+        throw new DataError(`${group}.${key}: 'kind' desconocido`);
+      }
+    }
+  }
   checkEntry('mission', raw.mission, [], ['id', 'name']);
   const phases = (raw.mission as Rec).phases;
   if (!Array.isArray(phases) || phases.length === 0) {
