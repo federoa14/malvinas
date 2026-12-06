@@ -1,0 +1,10 @@
+{
+  "id": "refuel",
+  "name": "Reabastecimiento en vuelo (valores provisorios)",
+  "rangeM": 30,
+  "maxRelativeSpeedMs": 10,
+  "transferRateKgPerS": 25,
+  "tankerSpeedMs": 200,
+  "tankerAltitudeM": 6000,
+  "verified": false
+}

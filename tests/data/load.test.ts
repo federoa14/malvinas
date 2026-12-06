@@ -65,3 +65,13 @@ describe('loadGameData', () => {
     expect(() => validateGameData(d)).not.toThrow();
   });
 });
+
+describe('refuel data', () => {
+  it('test_refuel_sin_verified_lanza_DataError', () => {
+    const data = loadGameData();
+    expect(data.refuel.verified).toBe(false);
+    const { verified: _v, ...sin } = data.refuel;
+    expect(() => validateGameData({ ...data, refuel: sin })).toThrow(DataError);
+    expect(() => validateGameData({ ...data, refuel: { ...data.refuel, rangeM: 0 } })).toThrow(DataError);
+  });
+});

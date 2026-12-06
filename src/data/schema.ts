@@ -100,7 +100,20 @@ export interface MissionShipSpec {
   verified: boolean;
 }
 
+/** Aerial refuelling parameters. All values are PLACEHOLDERS (verified:false), not real procedures. */
+export interface RefuelSpec {
+  id: string;
+  name: string;
+  rangeM: number;              // max distance aircraft-tanker for the connection, m
+  maxRelativeSpeedMs: number;  // max relative speed for the connection, m/s
+  transferRateKgPerS: number;
+  tankerSpeedMs: number;       // placeholder tanker cruise speed
+  tankerAltitudeM: number;     // placeholder tanker altitude
+  verified: boolean;
+}
+
 export interface GameData {
+  refuel: RefuelSpec;
   shipClasses: Record<string, ShipClassSpec>;
   missionShips: Record<string, MissionShipSpec>;
   aircraft: Record<string, AircraftSpec>;
@@ -152,6 +165,12 @@ export function validateGameData(raw: unknown): GameData {
   checkRecord('aircraft', raw.aircraft,
     ['maxSpeedMs', 'stallSpeedMs', 'fuelCapacityKg', 'thrustN', 'emptyMassKg', 'maxLoadFactor', 'fuelBurnKgPerS',
       'maxLandingSinkMs', 'maxLandingSpeedMs'], []);
+  checkEntry('refuel', raw.refuel,
+    ['rangeM', 'maxRelativeSpeedMs', 'transferRateKgPerS', 'tankerSpeedMs', 'tankerAltitudeM'], ['id', 'name']);
+  const rf = raw.refuel as Rec as unknown as RefuelSpec;
+  if (!(rf.rangeM > 0 && rf.maxRelativeSpeedMs >= 0 && rf.transferRateKgPerS > 0)) {
+    throw new DataError('refuel: se requiere rangeM > 0, maxRelativeSpeedMs >= 0 y transferRateKgPerS > 0');
+  }
   checkRecord('weapons', raw.weapons, ['massKg', 'armingTimeS', 'blastRadiusM'], []);
   checkRecord('defenses', raw.defenses, ['rangeM'], ['kind']);
   checkRecord('airfields', raw.airfields,
