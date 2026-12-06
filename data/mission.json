@@ -2,14 +2,63 @@
   "id": "san_carlos",
   "name": "Misión San Carlos (ficticia)",
   "phases": [
-    { "id": "briefing", "name": "Briefing" },
-    { "id": "alistamiento", "name": "Alistamiento" },
-    { "id": "despegue", "name": "Despegue" },
-    { "id": "reabastecimiento", "name": "Reabastecimiento" },
-    { "id": "ingreso", "name": "Ingreso" },
-    { "id": "ataque", "name": "Ataque" },
-    { "id": "egreso", "name": "Egreso" },
-    { "id": "aterrizaje", "name": "Aterrizaje" }
+    {
+      "id": "briefing",
+      "name": "Briefing",
+      "timeScale": 1
+    },
+    {
+      "id": "alistamiento",
+      "name": "Alistamiento",
+      "timeScale": 1
+    },
+    {
+      "id": "despegue",
+      "name": "Despegue",
+      "timeScale": 1
+    },
+    {
+      "id": "reabastecimiento",
+      "name": "Reabastecimiento",
+      "timeScale": 20
+    },
+    {
+      "id": "ingreso",
+      "name": "Ingreso",
+      "timeScale": 20
+    },
+    {
+      "id": "ataque",
+      "name": "Ataque",
+      "timeScale": 1
+    },
+    {
+      "id": "egreso",
+      "name": "Egreso",
+      "timeScale": 20
+    },
+    {
+      "id": "aterrizaje",
+      "name": "Aterrizaje",
+      "timeScale": 1
+    }
   ],
-  "verified": false
+  "verified": false,
+  "target": {
+    "x": 0,
+    "z": 0,
+    "areaRadiusM": 6000,
+    "ingresoRadiusM": 30000,
+    "egresoRadiusM": 60000
+  },
+  "takeoff": {
+    "altitudeAglM": 50,
+    "distanceM": 3000
+  },
+  "landing": {
+    "maxSpeedMs": 30,
+    "maxAglM": 3
+  },
+  "threatRadiusM": 40000,
+  "lethalDamage": 1
 }

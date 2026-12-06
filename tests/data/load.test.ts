@@ -37,4 +37,15 @@ describe('loadGameData', () => {
     expect(data.shipClasses['frigate'].verified).toBe(false);
     expect(Object.keys(data.missionShips).length).toBeGreaterThan(0);
   });
+
+  it('test_rechaza_mision_sin_verified_o_sin_disparadores', () => {
+    const data = loadGameData();
+    const { verified: _v, ...sin } = data.mission;
+    expect(() => validateGameData({ ...data, mission: sin })).toThrow(DataError);
+    const { target: _t, ...sinT } = data.mission;
+    expect(() => validateGameData({ ...data, mission: sinT })).toThrow(DataError);
+    const ph = data.mission.phases.map((p, i) => (i ? p : { ...p, timeScale: 0 }));
+    expect(() => validateGameData({ ...data, mission: { ...data.mission, phases: ph } })).toThrow(DataError);
+    expect(data.mission.verified).toBe(false);
+  });
 });

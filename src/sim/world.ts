@@ -46,4 +46,6 @@ export interface WorldState {
   bombs: Bomb[];
   tanker: TankerState | null;
   defenses: DefenseState[];
+  /** Hits received this frame/so far; targetId 'player' marks damage to the aircraft. */
+  hits?: Hit[];
 }

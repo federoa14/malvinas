@@ -52,12 +52,24 @@ export interface AirfieldSpec {
 export interface MissionPhase {
   id: string;
   name: string;
+  /** Simulation time multiplier while in this phase and no threat is near (1 = real time). */
+  timeScale: number;
 }
 
 export interface MissionSpec {
   id: string;
   name: string;
   phases: MissionPhase[];
+  /** Target area (San Carlos strait centre) and trigger radii, metres; x east, z south. */
+  target: { x: number; z: number; areaRadiusM: number; ingresoRadiusM: number; egresoRadiusM: number };
+  /** Takeoff counts as complete beyond distanceM from the runway centre and above altitudeAglM. */
+  takeoff: { altitudeAglM: number; distanceM: number };
+  /** Safe landing: on the runway, below maxSpeedMs and within maxAglM of the ground. */
+  landing: { maxSpeedMs: number; maxAglM: number };
+  /** Time acceleration is disabled when a defense is within this distance of the aircraft. */
+  threatRadiusM: number;
+  /** Accumulated damage to the player at or above this value is lethal. */
+  lethalDamage: number;
   verified: boolean;
 }
 
@@ -153,7 +165,21 @@ export function validateGameData(raw: unknown): GameData {
       }
     }
   }
-  checkEntry('mission', raw.mission, [], ['id', 'name']);
+  checkEntry('mission', raw.mission, ['threatRadiusM', 'lethalDamage'], ['id', 'name']);
+  const mi = raw.mission as Rec;
+  for (const [k, nums] of Object.entries({
+    target: ['x', 'z', 'areaRadiusM', 'ingresoRadiusM', 'egresoRadiusM'],
+    takeoff: ['altitudeAglM', 'distanceM'],
+    landing: ['maxSpeedMs', 'maxAglM'],
+  })) {
+    const o = mi[k];
+    if (!isRec(o)) throw new DataError(`mission.${k}: se esperaba un objeto`);
+    for (const n of nums) {
+      if (typeof o[n] !== 'number' || !Number.isFinite(o[n])) {
+        throw new DataError(`mission.${k}: campo '${n}' debe ser numérico`);
+      }
+    }
+  }
   const phases = (raw.mission as Rec).phases;
   if (!Array.isArray(phases) || phases.length === 0) {
     throw new DataError('mission.phases: se esperaba una lista no vacía');
@@ -161,6 +187,9 @@ export function validateGameData(raw: unknown): GameData {
   phases.forEach((p, i) => {
     if (!isRec(p) || typeof p.id !== 'string' || typeof p.name !== 'string') {
       throw new DataError(`mission.phases[${i}]: requiere id y name`);
+    }
+    if (typeof p.timeScale !== 'number' || !(p.timeScale >= 1)) {
+      throw new DataError(`mission.phases[${i}]: 'timeScale' debe ser numérico >= 1`);
     }
   });
   return raw as unknown as GameData;
