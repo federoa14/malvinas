@@ -65,6 +65,48 @@ describe('releaseBomb / stepBomb', () => {
   });
 });
 
+describe('espoleta: limite de armado', () => {
+  const base = (): Bomb => releaseBomb(initialFlight(aircraft, { speed: 100, altitude: 5000 }), w, 'fixed');
+  const synth = (age: number, armed = false): Bomb => ({ ...base(), age, armed });
+
+  it('stepBomb arma exactamente en armingTimeS y no antes', () => {
+    const at = stepBomb(base(), w.armingTimeS);
+    expect(at.age).toBe(w.armingTimeS);
+    expect(at.armed).toBe(true);
+    const before = stepBomb(base(), w.armingTimeS - 1e-6);
+    expect(before.armed).toBe(false);
+  });
+
+  it('resolveImpact fija el umbral de armado', () => {
+    expect(resolveImpact(synth(w.armingTimeS - 1e-6))).toBe('falla');
+    expect(resolveImpact(synth(w.armingTimeS))).toBe('detona');
+    expect(resolveImpact(synth(w.armingTimeS + 1e-6))).toBe('detona');
+    expect(resolveImpact(synth(0, true))).toBe('detona');
+  });
+
+  it('releaseBomb acepta id explicito (determinista)', () => {
+    expect(base().id).toBe('fixed');
+    expect(releaseBomb(initialFlight(aircraft), w).id).toMatch(/^bomb_\d+$/);
+  });
+
+  it('picado a ras de mar (gamma<0): falla desde muy bajo, detona desde mas alto', () => {
+    const p = findSea();
+    const dive = (alt: number) => {
+      const s = { ...initialFlight(aircraft, { speed: 200, altitude: alt, position: { x: p.x, y: alt, z: p.z } }),
+        gamma: -0.3 };
+      const imp = dropUntilImpact(releaseBomb(s, w))!;
+      expect(imp.surface).toBe('sea');
+      return imp;
+    };
+    const low = dive(30);
+    expect(low.bomb.age).toBeLessThan(w.armingTimeS);
+    expect(resolveImpact(low.bomb)).toBe('falla');
+    const high = dive(1500);
+    expect(high.bomb.age).toBeGreaterThanOrEqual(w.armingTimeS);
+    expect(resolveImpact(high.bomb)).toBe('detona');
+  });
+});
+
 describe('resolveImpact', () => {
   it('test_bomba_baja_y_lenta_falla', () => {
     const p = findSea();
@@ -146,6 +188,14 @@ describe('findShipHit', () => {
     // the hit radius widens the target
     expect(findShipHit(imp(1000 + beam / 2 + 5, 2000), [frigate], 10)?.id).toBe('f1');
     expect(findShipHit(imp(1500, 2500), [frigate], 30)).toBeNull();
+  });
+
+  it('buque detenido: eje del casco asumido a lo largo de z', () => {
+    const len = data.shipClasses.frigate.lengthM, beam = data.shipClasses.frigate.beamM;
+    const still: ShipState = { ...frigate, velocity: { x: 0, y: 0, z: 0 } };
+    expect(findShipHit(imp(1000, 2000 + len / 2 - 1), [still], 0)?.id).toBe('f1');
+    expect(findShipHit(imp(1000 + len / 2 - 1, 2000), [still], 0)).toBeNull();
+    expect(findShipHit(imp(1000 + beam / 2 - 1, 2000), [still], 0)?.id).toBe('f1');
   });
 
   it('elige el buque mas cercano y no acierta con impacto en tierra', () => {

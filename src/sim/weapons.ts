@@ -24,11 +24,14 @@ let nextId = 1;
 let cachedData: ReturnType<typeof loadGameData> | undefined;
 const gameData = () => (cachedData ??= loadGameData());
 
-/** Releases a bomb inheriting the aircraft velocity vector (heading 0 = -z, y up). */
-export function releaseBomb(s: FlightState, w: WeaponSpec): Bomb {
+/**
+ * Releases a bomb inheriting the aircraft velocity vector (heading 0 = -z, y up).
+ * `id` makes the result fully deterministic; when omitted, a module counter generates `bomb_N`.
+ */
+export function releaseBomb(s: FlightState, w: WeaponSpec, id?: string): Bomb {
   const c = Math.cos(s.gamma);
   return {
-    id: `bomb_${nextId++}`,
+    id: id ?? `bomb_${nextId++}`,
     weaponId: w.id,
     position: { ...s.position },
     velocity: { x: s.speed * Math.sin(s.heading) * c, y: s.speed * Math.sin(s.gamma), z: -s.speed * Math.cos(s.heading) * c },
@@ -44,9 +47,8 @@ function armingTime(b: Bomb): number {
 }
 
 /** One exact ballistic substep (gravity only); pure. */
-function substep(b: Bomb, h: number, arming: number): Bomb {
+function substep(b: Bomb, h: number, arming: number, age: number): Bomb {
   const v = b.velocity;
-  const age = b.age + h;
   return {
     ...b,
     position: {
@@ -67,7 +69,11 @@ export function stepBomb(b: Bomb, dt: number): Bomb {
   const n = Math.ceil(dt / MAX_SUBSTEP);
   const h = dt / n;
   let cur = b;
-  for (let i = 0; i < n; i++) cur = substep(cur, h, arming);
+  for (let i = 0; i < n; i++) {
+    // Age from the original value (not by accumulating h) so a step of exactly armingTimeS arms exactly.
+    const age = i === n - 1 ? b.age + dt : b.age + h * (i + 1);
+    cur = substep(cur, h, arming, age);
+  }
   return cur;
 }
 
@@ -113,11 +119,12 @@ export function stepBombWithTerrain(b: Bomb, dt: number): { bomb: Bomb; impact: 
       const surface: BombSurface = heightAt(cur.position.x, cur.position.z) <= SEA_LEVEL ? 'sea' : 'terrain';
       return { bomb: cur, impact: { position: { ...cur.position }, surface, bomb: cur } };
     }
-    const next = substep(cur, h, arming);
+    const age = i === n - 1 ? b.age + dt : b.age + h * (i + 1);
+    const next = substep(cur, h, arming, age);
     const hit = sweepSegment(cur.position, next.position);
     if (hit) {
       const hh = h * hit.t;
-      const at = substep(cur, hh, arming);
+      const at = substep(cur, hh, arming, cur.age + hh);
       const impactBomb: Bomb = { ...at, velocity: { ...at.velocity } };
       return { bomb: impactBomb, impact: { position: { ...impactBomb.position }, surface: hit.surface, bomb: impactBomb } };
     }
@@ -145,7 +152,7 @@ export function resolveImpact(b: Bomb): 'detona' | 'falla' {
 
 /**
  * Ship hit test for a SEA impact: the impact must fall inside the ship's footprint (class length x beam,
- * oriented along its velocity; along z when stationary) widened by hitRadiusM. Returns the closest ship or null.
+ * oriented along its velocity; a stationary ship has no heading, so its axis is assumed along z) widened by hitRadiusM. Returns the closest ship or null.
  */
 export function findShipHit(
   impact: Pick<BombImpact, 'position' | 'surface'>,
