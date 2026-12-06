@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { loadGameData } from './data/load';
 import {
-  acknowledge, createGame, MAX_REAL_DT_S, outcomeLine, skipToFlight, tick, type Game,
+  acknowledge, bombsRemaining, createGame, MAX_REAL_DT_S, outcomeLine, skipToFlight, tick, type Game,
 } from './game/loop';
 import { attachInput, consumeActions, readControls } from './input/controls';
 import { createPauseWiring } from './game/pause';
@@ -80,7 +80,7 @@ const wiring = createPauseWiring({
   get: () => game,
   set: (g) => { game = g; },
   alarm,
-  clearInput: () => { consumeActions(); spaceHeld = false; }, // descarta el "alternar pausa" que deja attachInput en el blur
+  clearInput: () => { consumeActions(); spaceHeld = false; pauseKey = false; confirmEdge = false; }, // descarta el "alternar pausa" que deja attachInput en el blur
 });
 const autoPause = wiring.autoPause;
 window.addEventListener('blur', autoPause);
@@ -130,7 +130,7 @@ function frame(now: number): void {
     if (game.mission.result) showEnd(game);
     else {
       wiring.syncAlarm();
-      if (game.mission.phase !== 'briefing') renderCockpit(game.world.flight);
+      if (game.mission.phase !== 'briefing') renderCockpit(game.world.flight, bombsRemaining(game));
       renderHud(game);
     }
   }

@@ -108,11 +108,11 @@ describe('mission state machine', () => {
     expect(m.bombsInTarget).toBe(1);
   });
 
-  it('fracaso: abandona sin bombas, o sin combustible lejos de pista', () => {
+  it('fracaso: abandona sin bombas; sin combustible en vuelo NO termina al instante (planea)', () => {
     const left = advance(at('ataque'), cruise(T.x - T.egresoRadiusM - 5000, T.z));
     expect(outcome(left)).toBe('fracaso');
     const dry = advance(at('ingreso'), world({ x: -200000, y: 3000, z: 0 }, {}, { fuelKg: 0 }));
-    expect(outcome(dry)).toBe('fracaso');
+    expect(outcome(dry)).toBeNull();
   });
 
   it('timeScale: 1 en ataque, acelerado en transito sin amenaza', () => {
@@ -125,9 +125,12 @@ describe('mission state machine', () => {
     expect(advance(at('ingreso'), threat).timeScale).toBe(1);
   });
 
-  it('fuel-out: en vuelo sobre el mar es fracaso; rodando en pista a >30 m/s no lo es', () => {
+  it('fuel-out: en vuelo planea (sin fracaso inmediato); rodando en pista a >30 m/s no termina', () => {
     const sea = advance(at('ingreso', { airborne: true }), world({ x: -200000, y: 3000, z: 0 }, {}, { fuelKg: 0 }));
-    expect(outcome(sea)).toBe('fracaso');
+    expect(outcome(sea)).toBeNull();
+    // si el planeo termina en el mar, lo decide el impacto
+    const splash = advance(at('ingreso', { airborne: true }), world({ x: -200000, y: -1, z: 0 }, {}, { fuelKg: 0 }));
+    expect(outcome(splash)).toBe('derribado');
     const rolling = world({ x: R.x, y: heightAt(R.x, R.z) + 0.5, z: R.z }, {}, { speed: 60, gamma: 0, fuelKg: 0 });
     const m = advance(at('aterrizaje', { bombsInTarget: 1, airborne: true }), rolling);
     expect(outcome(m)).toBeNull();
@@ -136,12 +139,23 @@ describe('mission state machine', () => {
     expect(outcome(slow0)).toBe('exito');
   });
 
-  it('fuel-out sobre la huella de pista pero en el aire es fracaso', () => {
+  it('fuel-out sobre la huella de pista pero en el aire: sigue planeando (sin fracaso inmediato)', () => {
     const over = (agl: number) => world({ x: R.x, y: heightAt(R.x, R.z) + agl, z: R.z }, {}, { speed: 120, gamma: 0, fuelKg: 0 });
     for (const agl of [500, 50]) {
       const m = advance(at('ingreso', { airborne: true }), over(agl));
-      expect(outcome(m)).toBe('fracaso');
+      expect(outcome(m)).toBeNull();
     }
+  });
+
+  it('una aeronave detenida sin combustible sobre la pista no se cuelga: fracaso (tambien estacionada en despegue)', () => {
+    const stopped = world({ x: R.x, y: heightAt(R.x, R.z) + 0.05, z: R.z }, {}, { speed: 0, gamma: 0, fuelKg: 0 });
+    expect(outcome(advance(at('despegue'), stopped))).toBe('fracaso');
+    expect(outcome(advance(at('ingreso', { airborne: true }), stopped))).toBe('fracaso');
+    // con combustible, detenida en despegue es normal (aun no despega)
+    const fueled = world({ x: R.x, y: heightAt(R.x, R.z) + 0.05, z: R.z }, {}, { speed: 0, gamma: 0, fuelKg: 100 });
+    expect(outcome(advance(at('despegue'), fueled))).toBeNull();
+    // un aterrizaje completo sin combustible sigue siendo exito
+    expect(outcome(advance(at('aterrizaje', { airborne: true, bombsInTarget: 1 }), stopped))).toBe('exito');
   });
 
   it('aterrizaje anticipado: exito solo con bomba en el objetivo', () => {
@@ -222,11 +236,11 @@ describe('mission state machine', () => {
 
   it('timeScale exacto por fase desde los datos (x20 en ingreso, egreso y aterrizaje; 1 en el resto)', () => {
     const scale = (p: Phase) => data.mission.phases.find(x => x.id === p)!.timeScale;
-    for (const p of ['briefing', 'alistamiento', 'despegue', 'reabastecimiento', 'ataque'] as Phase[]) {
+    for (const p of ['briefing', 'alistamiento', 'despegue', 'ataque'] as Phase[]) {
       expect(scale(p)).toBe(1);
     }
-    for (const p of ['ingreso', 'egreso', 'aterrizaje'] as Phase[]) expect(scale(p)).toBe(20);
-    expect(advance(at('reabastecimiento', { airborne: true }), cruise(-300000, 0)).timeScale).toBe(1);
+    for (const p of ['reabastecimiento', 'ingreso', 'egreso', 'aterrizaje'] as Phase[]) expect(scale(p)).toBe(20);
+    expect(advance(at('reabastecimiento', { airborne: true }), cruise(-300000, 0)).timeScale).toBe(20);
     expect(advance(at('ingreso', { airborne: true }), cruise(-300000, 0)).timeScale).toBe(20);
     expect(advance(at('ataque', { airborne: true }), cruise(T.x, T.z)).timeScale).toBe(1);
   });
@@ -257,5 +271,20 @@ describe('mission state machine', () => {
     const out = eg(ret(T.x + E + 1000, T.z));
     expect(out.phase).toBe('aterrizaje');
     expect(out.timeScale).toBe(20);
+  });
+
+  it('reabastecimiento: x20 en la travesia, 1 cerca del reabastecedor, de la pista (ascenso) y de amenazas', () => {
+    const P = data.refuel.precisionRadiusM;
+    const tankerAt = (x: number, y: number, z: number) => ({ position: { x, y, z }, velocity: { x: 200, y: 0, z: 0 }, fuelAvailableKg: 1000 });
+    const refuel = (w: WorldState) => advance(at('reabastecimiento', { airborne: true }), w).timeScale;
+    const pos = { x: -300000, y: 6000, z: 0 };
+    expect(refuel(world(pos, { tanker: tankerAt(pos.x + P + 2000, 6000, 0) }))).toBe(20); // lejos del reabastecedor
+    expect(refuel(world(pos, { tanker: null }))).toBe(20);
+    expect(refuel(world(pos, { tanker: tankerAt(pos.x + P - 200, 6000, 0) }))).toBe(1);   // en su entorno: precision
+    expect(refuel(world(pos, { tanker: tankerAt(pos.x, 6000 + P - 200, 0) }))).toBe(1);   // la distancia es 3D
+    expect(refuel(world({ x: R.x + data.mission.slowdownRadiusM - 500, y: 3000, z: R.z }))).toBe(1); // ascenso inicial
+    expect(refuel(world({ x: R.x + data.mission.slowdownRadiusM + 500, y: 3000, z: R.z }))).toBe(20);
+    const threat = world(pos, { defenses: [{ id: 'd', defenseId: 'x', position: { x: pos.x + 1000, y: 0, z: 0 }, hp: 1, cooldownS: 0 }] });
+    expect(refuel(threat)).toBe(1);
   });
 });

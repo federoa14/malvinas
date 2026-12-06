@@ -6,5 +6,6 @@
   "transferRateKgPerS": 25,
   "tankerSpeedMs": 200,
   "tankerAltitudeM": 6000,
-  "verified": false
+  "verified": false,
+  "precisionRadiusM": 3000
 }

@@ -22,7 +22,7 @@ npm run e2e       # humo en Chromium real (requiere playwright instalado en el e
 ```
 
 `npm run e2e` construye el juego, lo sirve con `vite preview` y lo prueba con Chromium (WebGL por software); guarda
-capturas en `docs/screenshots/`. Con `?debug` en la URL se expone `window.__game` (instantánea de solo lectura) y
+capturas en un directorio temporal (con `UPDATE_SCREENSHOTS=1` reescribe `docs/screenshots/`). Con `?debug` en la URL se expone `window.__game` (instantánea de solo lectura) y
 `?debug&spawn=approach|strait|ships|close` salta a vuelo; sin `?debug` no se expone nada.
 
 ## Controles
@@ -36,8 +36,8 @@ opcional de joystick (Gamepad API).
 ## Aceleración del tiempo
 
 El tiempo se acelera (x20, datos en `data/mission.json`) solo en los tramos de tránsito: ingreso, y el regreso
-(egreso y aterrizaje) lejos del objetivo y a más de `slowdownRadiusM` (30 km) de la pista. Vuelve a x1 cerca del
-objetivo, cerca de cualquier defensa viva (radio de amenaza) y en la final de aterrizaje. Se simula siempre con pasos
+(egreso y aterrizaje) y la travesía de ida (reabastecimiento) lejos del objetivo y a más de `slowdownRadiusM` (30 km) de la pista. Vuelve a x1 cerca del
+objetivo, del reabastecedor (`precisionRadiusM`) y de la pista en el ascenso, cerca de cualquier defensa viva (radio de amenaza) y en la final de aterrizaje. Se simula siempre con pasos
 fijos de 1/60 s y un tope de pasos por cuadro.
 
 ## Datos provisionales

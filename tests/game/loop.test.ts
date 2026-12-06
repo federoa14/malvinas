@@ -3,7 +3,7 @@ import { loadGameData } from '../../src/data/load';
 import {
   createGame, tick, neutralInput, acknowledge, setPaused, skipToFlight, isAlarmActive, outcomeLine,
   FIXED_STEP_S, MAX_REAL_DT_S, MAX_STEPS_PER_TICK,
-  type Game, type TickInput,
+  bombsRemaining, type Game, type TickInput,
 } from '../../src/game/loop';
 import type { Controls } from '../../src/sim/flight';
 import { currentStep } from '../../src/ui/scramble';
@@ -328,11 +328,36 @@ describe('mision completa', () => {
     expect(outcomeLine('fracaso')).toMatch(/no cumplida/i);
   });
 
-  it('fracaso: sin combustible lejos de la pista', () => {
+  it('sin combustible lejos de la pista: planea (no termina de golpe) y el impacto decide', () => {
     let g = skipToFlight(createGame(data), 'approach');
     g = { ...g, world: { ...g.world, defenses: [], flight: { ...g.world.flight, fuelKg: 0.05, engineOn: true } } };
-    g = runUntil(g, s => s.mission.phase === 'fin', s => inp(autopilot(s, { heading: Math.PI / 2, altitude: 1500, throttle: 1 })), 60 * 30);
-    expect(g.mission.result).toBe('fracaso');
+    // sin motor el piloto automatico de altitud compensaria con velocidad: se pica suave (planeo)
+    const ctl = (s: Game) => s.world.flight.fuelKg <= 0
+      ? inp({ pitch: -0.02, roll: 0, yaw: 0, throttle: 0 })
+      : inp(autopilot(s, { heading: Math.PI / 2, altitude: 1500, throttle: 1 }));
+    g = runUntil(g, s => s.world.flight.fuelKg <= 0, ctl, 60 * 30);
+    expect(g.world.flight.fuelKg).toBe(0);
+    expect(g.world.flight.engineOn).toBe(false);
+    const y0 = g.world.flight.position.y;
+    for (let i = 0; i < 30; i++) g = tick(g, ctl(g), DT); // 30 ticks en ingreso (x20) = 10 s simulados
+    expect(g.world.time).toBeGreaterThan(0);
+    expect(g.mission.phase).not.toBe('fin'); // sigue en vuelo planeando
+    expect(g.world.flight.position.y).toBeLessThan(y0);
+    g = runUntil(g, s => s.mission.phase === 'fin', ctl, 60 * 900);
+    expect(g.mission.result).toBe('derribado'); // el planeo termina contra el mar o el terreno
+  });
+
+  it('bombLoad: solo se pueden soltar tantas bombas como lleva; el resto de pulsaciones no hace nada', () => {
+    let g = flight1x(createGame(data));
+    g = { ...g, world: { ...g.world, defenses: [] } };
+    const load = data.scenario.gameplay.bombLoad;
+    expect(load).toBeGreaterThan(0);
+    for (let i = 0; i < load + 3; i++) {
+      g = tick(g, inp(autopilot(g, { heading: Math.PI / 2, altitude: 1500 }), { actions: REL }), DT);
+      g = tick(g, inp(autopilot(g, { heading: Math.PI / 2, altitude: 1500 })), DT);
+    }
+    expect(g.stats.bombsDropped).toBe(load);
+    expect(bombsRemaining(g)).toBe(0);
   });
 
   it('derribado: choque contra el mar', () => {
@@ -380,7 +405,7 @@ describe('acciones por flanco con cuadros cortos (144 y 240 Hz)', () => {
     });
 
     it(`soltar bomba pulsada en cada cuadro (${hz} Hz) cuenta cada pulsacion una vez`, () => {
-      let g = flight1x(createGame(data));
+      let g = flight1x(createGame({ ...data, scenario: { ...data.scenario, gameplay: { ...data.scenario.gameplay, bombLoad: 20 } } }));
       g = { ...g, world: { ...g.world, defenses: [] } };
       const dt = 1 / hz;
       let presses = 0;

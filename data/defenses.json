@@ -63,5 +63,18 @@
     "speedRefMs": 0,
     "pursuitSpeedMs": 220,
     "verified": false
+  },
+  "sea_dart": {
+    "id": "sea_dart",
+    "name": "Sea Dart",
+    "kind": "shipSam",
+    "rangeM": 20000,
+    "cooldownS": 10,
+    "hitProbability": 0.4,
+    "damage": 0.7,
+    "maxAltitudeM": 15000,
+    "speedRefMs": 500,
+    "pursuitSpeedMs": 0,
+    "verified": false
   }
 }

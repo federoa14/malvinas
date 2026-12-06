@@ -41,7 +41,7 @@ const STYLE = `
 interface Refs {
   root: HTMLElement; style: HTMLStyleElement;
   altM: HTMLElement; altFt: HTMLElement; spdKmh: HTMLElement; spdKt: HTMLElement;
-  fuel: HTMLElement; hdg: HTMLElement; needle: SVGElement; warn: HTMLElement;
+  fuel: HTMLElement; bombs: HTMLElement; hdg: HTMLElement; needle: SVGElement; warn: HTMLElement;
 }
 let refs: Refs | null = null;
 
@@ -64,20 +64,20 @@ function build(): Refs {
        <text y="-15" font-size="8" fill="#9aa08c" text-anchor="middle">N</text>
        <line data-k="needle" x1="0" y1="4" x2="0" y2="-20" stroke="#eef0e4" stroke-width="2.5" stroke-linecap="round"/>
      </svg><div class="val" data-k="hdg">-</div></div>` +
-    inst('COMBUSTIBLE kg', 'fuel') +
+    inst('COMBUSTIBLE kg', 'fuel') + inst('BOMBAS', 'bombs') +
     `<div class="warn" data-k="warn"></div><div class="help">${HELP_TEXT}</div>`;
   document.body.appendChild(root);
   const q = <T extends Element>(k: string) => root.querySelector(`[data-k="${k}"]`) as unknown as T;
   return {
     root, style, altM: q('altM'), altFt: q('altFt'), spdKmh: q('kmh'), spdKt: q('kt'),
-    fuel: q('fuel'), hdg: q('hdg'), needle: q('needle'), warn: q('warn'),
+    fuel: q('fuel'), bombs: q('bombs'), hdg: q('hdg'), needle: q('needle'), warn: q('warn'),
   };
 }
 
 const setText = (el: HTMLElement, v: string) => { if (el.textContent !== v) el.textContent = v; };
 
 /** Crea la cabina una vez; despues solo actualiza texto y atributos (sin nodos nuevos por frame). */
-export function renderCockpit(state: FlightState): void {
+export function renderCockpit(state: FlightState, bombsLeft?: number): void {
   if (!refs || !refs.root.isConnected) { refs?.style.remove(); refs = build(); }
   const alt = formatAltitude(state.position.y);
   const spd = formatSpeed(state.speed);
@@ -86,6 +86,7 @@ export function renderCockpit(state: FlightState): void {
   setText(refs.spdKmh, spd.kmh);
   setText(refs.spdKt, `${spd.kt} kt`);
   setText(refs.fuel, formatFuel(state.fuelKg));
+  setText(refs.bombs, bombsLeft === undefined ? '-' : String(bombsLeft));
   setText(refs.hdg, formatHeading(state.heading));
   refs.needle.setAttribute('transform', `rotate(${headingDegrees(state.heading).toFixed(1)})`);
   setText(refs.warn, state.stalled ? 'PERDIDA' : !state.engineOn ? 'SIN COMBUSTIBLE' : '');

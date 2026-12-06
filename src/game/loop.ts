@@ -119,6 +119,9 @@ export function createGame(data: GameData): Game {
   };
 }
 
+/** Bombas que aun lleva el avion (bombLoad de los datos menos las soltadas). */
+export const bombsRemaining = (g: Game): number => Math.max(0, g.data.scenario.gameplay.bombLoad - g.stats.bombsDropped);
+
 /** Marca el briefing como reconocido (la transicion a alistamiento la hace el siguiente tick). */
 export const acknowledge = (g: Game): Game => ({ ...g, mission: acknowledgeBriefing(g.mission) });
 
@@ -219,7 +222,7 @@ function simStep(g: Game, input: TickInput, h: number, confirm: boolean, release
 
   // Bombas: liberacion (flanco) e impactos con espoleta.
   let bombs: Bomb[] = world.bombs;
-  if (release && mission.airborne) {
+  if (release && mission.airborne && stats.bombsDropped < g.data.scenario.gameplay.bombLoad) {
     bombs = [...bombs, releaseBomb(flight, g.data.weapons.bomb_mk82, `bomb_${nextBombId++}`)];
     stats = { ...stats, bombsDropped: stats.bombsDropped + 1 };
   }

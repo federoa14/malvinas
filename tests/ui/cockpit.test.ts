@@ -58,3 +58,14 @@ describe('renderCockpit', () => {
     expect(document.getElementById('cockpit')!.textContent).toMatch(/Shift/);
   });
 });
+
+describe('bombas restantes', () => {
+  beforeEach(() => disposeCockpit());
+  it('muestra las bombas restantes cuando se informan', () => {
+    renderCockpit(state(), 3);
+    expect(document.getElementById('cockpit')!.textContent).toMatch(/BOMBAS\s*3/);
+    renderCockpit(state(), 0);
+    expect(document.getElementById('cockpit')!.textContent).toMatch(/BOMBAS\s*0/);
+    expect(document.querySelectorAll('#cockpit').length).toBe(1);
+  });
+});

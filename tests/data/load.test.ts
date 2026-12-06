@@ -137,4 +137,41 @@ describe('scramble (alistamiento)', () => {
     expect(() => validateGameData({ ...d, mission: sin })).toThrow(DataError);
     expect(() => validateGameData({ ...d, mission: { ...d.mission, slowdownRadiusM: 0 } })).toThrow(DataError);
   });
+
+  it('exige aircraft.a4b, weapons.bomb_mk82 y airfields.rioGallegos (el codigo los usa por id)', () => {
+    const d = loadGameData();
+    const without = <K extends 'aircraft' | 'weapons' | 'airfields'>(k: K, id: string) => {
+      const { [id]: _x, ...rest } = d[k] as Record<string, unknown>;
+      void _x;
+      return { ...d, [k]: rest };
+    };
+    expect(() => validateGameData(without('aircraft', 'a4b'))).toThrow(DataError);
+    expect(() => validateGameData(without('weapons', 'bomb_mk82'))).toThrow(DataError);
+    expect(() => validateGameData(without('airfields', 'rioGallegos'))).toThrow(DataError);
+    expect(() => validateGameData(without('aircraft', 'a4b'))).toThrow(/a4b/);
+  });
+
+  it('scenario.gameplay.bombLoad: entero > 0', () => {
+    const d = loadGameData();
+    const bad = (bombLoad: unknown) =>
+      expect(() => validateGameData({ ...d, scenario: { ...d.scenario, gameplay: { ...d.scenario.gameplay, bombLoad } } })).toThrow(DataError);
+    expect(d.scenario.gameplay.bombLoad).toBeGreaterThan(0);
+    bad(0); bad(-1); bad(2.5); bad('4'); bad(undefined);
+  });
+
+  it('refuel.precisionRadiusM es obligatorio y > 0', () => {
+    const d = loadGameData();
+    expect(d.refuel.precisionRadiusM).toBeGreaterThan(0);
+    const { precisionRadiusM: _p, ...sin } = d.refuel;
+    void _p;
+    expect(() => validateGameData({ ...d, refuel: sin })).toThrow(DataError);
+    expect(() => validateGameData({ ...d, refuel: { ...d.refuel, precisionRadiusM: 0 } })).toThrow(DataError);
+  });
+
+  it('incluye el Sea Dart como defensa naval provisional, montado en un buque del escenario', () => {
+    const d = loadGameData();
+    expect(d.defenses.sea_dart.kind).toBe('shipSam');
+    expect(d.defenses.sea_dart.verified).toBe(false);
+    expect(d.scenario.defenses.some(x => x.defenseId === 'sea_dart' && x.mount?.shipId === 'ship_b')).toBe(true);
+  });
 });

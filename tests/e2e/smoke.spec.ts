@@ -1,6 +1,7 @@
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { resolve, join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { preview } from 'vite';
 
@@ -12,7 +13,10 @@ import { preview } from 'vite';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright') as { chromium: any };
 
-const SHOTS = resolve(__dirname, '../../docs/screenshots');
+// Las capturas solo reescriben docs/screenshots (versionado) con UPDATE_SCREENSHOTS=1; si no, van a un directorio temporal.
+const SHOTS = process.env.UPDATE_SCREENSHOTS === '1'
+  ? resolve(__dirname, '../../docs/screenshots')
+  : join(tmpdir(), 'malvinas-air-war-shots');
 const ARGS = ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
 
 let server: Awaited<ReturnType<typeof preview>>;

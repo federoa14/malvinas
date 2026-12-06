@@ -126,6 +126,8 @@ export interface RefuelSpec {
   transferRateKgPerS: number;
   tankerSpeedMs: number;       // placeholder tanker cruise speed
   tankerAltitudeM: number;     // placeholder tanker altitude
+  /** Within this 3D distance of the tanker the time scale is forced to 1 (precision flying). */
+  precisionRadiusM: number;
   verified: boolean;
 }
 
@@ -163,6 +165,8 @@ export interface ScenarioSpec {
     bombShipDamage: number;
     groundBrakeMs2: number;
     groundRollMs2: number;
+    /** Bombs carried (integer > 0). PLACEHOLDER. */
+    bombLoad: number;
   };
   tanker: { aheadM: number };
   ships: { id: string; x: number; z: number; vx: number; vz: number }[];
@@ -223,18 +227,25 @@ function checkRecord(
   }
 }
 
+/** The code looks these entries up by id; a missing one must fail loudly at load time. */
+function requireId(group: string, v: unknown, id: string): void {
+  if (!isRec(v) || !isRec(v[id])) throw new DataError(`${group}.${id}: entrada obligatoria ausente`);
+}
+
 export function validateGameData(raw: unknown): GameData {
   if (!isRec(raw)) throw new DataError('datos: se esperaba un objeto');
   checkRecord('aircraft', raw.aircraft,
     ['maxSpeedMs', 'stallSpeedMs', 'fuelCapacityKg', 'thrustN', 'emptyMassKg', 'maxLoadFactor', 'fuelBurnKgPerS',
       'maxLandingSinkMs', 'maxLandingSpeedMs'], []);
+  requireId('aircraft', raw.aircraft, 'a4b');
   checkEntry('refuel', raw.refuel,
-    ['rangeM', 'maxRelativeSpeedMs', 'transferRateKgPerS', 'tankerSpeedMs', 'tankerAltitudeM'], ['id', 'name']);
+    ['rangeM', 'maxRelativeSpeedMs', 'transferRateKgPerS', 'tankerSpeedMs', 'tankerAltitudeM', 'precisionRadiusM'], ['id', 'name']);
   const rf = raw.refuel as Rec as unknown as RefuelSpec;
-  if (!(rf.rangeM > 0 && rf.maxRelativeSpeedMs >= 0 && rf.transferRateKgPerS > 0)) {
-    throw new DataError('refuel: se requiere rangeM > 0, maxRelativeSpeedMs >= 0 y transferRateKgPerS > 0');
+  if (!(rf.rangeM > 0 && rf.maxRelativeSpeedMs >= 0 && rf.transferRateKgPerS > 0 && rf.precisionRadiusM > 0)) {
+    throw new DataError('refuel: se requiere rangeM > 0, maxRelativeSpeedMs >= 0, transferRateKgPerS > 0 y precisionRadiusM > 0');
   }
   checkRecord('weapons', raw.weapons, ['massKg', 'armingTimeS', 'blastRadiusM'], []);
+  requireId('weapons', raw.weapons, 'bomb_mk82');
   for (const [key, e] of Object.entries(raw.weapons as Rec)) {
     const w = e as Rec as unknown as WeaponSpec;
     if (!(w.massKg > 0 && w.armingTimeS >= 0 && w.blastRadiusM > 0)) {
@@ -256,6 +267,7 @@ export function validateGameData(raw: unknown): GameData {
   }
   checkRecord('airfields', raw.airfields,
     ['x', 'z', 'headingDeg', 'lengthM', 'widthM', 'elevationM'], []);
+  requireId('airfields', raw.airfields, 'rioGallegos');
   checkRecord('shipClasses', raw.shipClasses,
     ['lengthM', 'beamM', 'freeboardM', 'draftM', 'superLenM', 'superHeightM', 'superZM', 'mastHeightM',
       'funnels', 'gunMounts', 'cargoDeckM'], ['kind']);
@@ -337,11 +349,12 @@ function validateScenario(raw: Rec): void {
     return o;
   };
   const gp = num('scenario.gameplay', sc.gameplay,
-    ['startFuelFraction', 'refuelDoneFraction', 'shipHp', 'bombShipDamage', 'groundBrakeMs2', 'groundRollMs2']) as
+    ['startFuelFraction', 'refuelDoneFraction', 'shipHp', 'bombShipDamage', 'groundBrakeMs2', 'groundRollMs2', 'bombLoad']) as
     ScenarioSpec['gameplay'];
   if (!(gp.startFuelFraction > 0 && gp.startFuelFraction <= 1 && gp.refuelDoneFraction > 0 && gp.refuelDoneFraction <= 1 &&
-    gp.shipHp > 0 && gp.bombShipDamage > 0 && gp.groundBrakeMs2 >= 0 && gp.groundRollMs2 >= 0)) {
-    throw new DataError('scenario.gameplay: fracciones en (0,1], shipHp y bombShipDamage > 0, frenado >= 0');
+    gp.shipHp > 0 && gp.bombShipDamage > 0 && gp.groundBrakeMs2 >= 0 && gp.groundRollMs2 >= 0 &&
+    Number.isInteger(gp.bombLoad) && gp.bombLoad > 0)) {
+    throw new DataError('scenario.gameplay: fracciones en (0,1], shipHp y bombShipDamage > 0, frenado >= 0, bombLoad entero > 0');
   }
   const tk = num('scenario.tanker', sc.tanker, ['aheadM']);
   if (!((tk.aheadM as number) >= 0)) throw new DataError('scenario.tanker: aheadM debe ser >= 0');

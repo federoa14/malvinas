@@ -20,7 +20,7 @@
     {
       "id": "reabastecimiento",
       "name": "Reabastecimiento",
-      "timeScale": 1
+      "timeScale": 20
     },
     {
       "id": "ingreso",

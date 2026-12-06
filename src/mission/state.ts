@@ -1,7 +1,12 @@
 import type { MissionSpec } from '../data/schema';
 import { checkImpact } from '../sim/collision';
 import type { WorldState } from '../sim/world';
+import { loadGameData } from '../data/load';
 import { heightAt, onRunway, RIO_GALLEGOS_RUNWAY } from '../world/terrain';
+
+let precisionRadius: number | undefined;
+/** Tanker precision radius from the bundled game data (refuel.json), parsed once. */
+const refuelPrecisionRadiusM = (): number => (precisionRadius ??= loadGameData().refuel.precisionRadiusM);
 
 export type Phase =
   | 'briefing' | 'alistamiento' | 'despegue' | 'reabastecimiento'
@@ -55,7 +60,8 @@ function finish(m: MissionState, result: Outcome): MissionState {
  * Phase change plus the time scale for the next steps. The data scale (>1) only applies away from threats:
  * never within threatRadiusM of a live defense; in 'egreso' only beyond the egreso radius from the target;
  * in 'aterrizaje' only beyond the egreso radius from the target AND farther than slowdownRadiusM from the
- * Rio Gallegos runway (so the final approach and the target area run at 1x).
+ * Rio Gallegos runway (so the final approach and the target area run at 1x). In 'reabastecimiento' it is 1x within
+ * refuel.precisionRadiusM (3D) of the tanker and within slowdownRadiusM of the runway (climb-out).
  */
 function withPhase(m: MissionState, w: WorldState, phase: Phase): MissionState {
   const { x, z } = w.flight.position;
@@ -63,6 +69,11 @@ function withPhase(m: MissionState, w: WorldState, phase: Phase): MissionState {
     d.hp > 0 && Math.hypot(d.position.x - x, d.position.z - z) <= m.spec.threatRadiusM);
   let scale = phaseScale(m.spec, phase);
   if (scale > 1) {
+    const nearRunwayAscent = Math.hypot(x - RIO_GALLEGOS_RUNWAY.x, z - RIO_GALLEGOS_RUNWAY.z) <= m.spec.slowdownRadiusM;
+    const tk = w.tanker;
+    const nearTanker = !!tk && Math.hypot(x - tk.position.x, w.flight.position.y - tk.position.y, z - tk.position.z)
+      <= refuelPrecisionRadiusM();
+    if (phase === 'reabastecimiento' && (nearRunwayAscent || nearTanker)) scale = 1;
     const T = m.spec.target;
     const nearTarget = Math.hypot(x - T.x, z - T.z) <= T.egresoRadiusM;
     const nearRunway = Math.hypot(x - RIO_GALLEGOS_RUNWAY.x, z - RIO_GALLEGOS_RUNWAY.z) <= m.spec.slowdownRadiusM;
@@ -110,11 +121,14 @@ export function advance(m: MissionState, w: WorldState): MissionState {
   m = { ...m, damage: m.damage + frameDamage };
   if (checkImpact(w.flight) !== 'none' || m.damage >= spec.lethalDamage) return finish(m, 'derribado');
   const safe = landed(m, w);
-  // Flame-out only fails the mission away from the runway; on it, the rollout finishes.
-  if (w.flight.fuelKg <= 0 && !onRunwayGround(m, w)) return finish(m, 'fracaso');
+  // No instant flame-out rule: without fuel the aircraft glides and the impact/landing rules decide.
   if (m.airborne && safe && m.phase !== 'aterrizaje') {
     // back on the ground before the landing phase: mission abandoned
     return finish(m, m.bombsInTarget > 0 ? 'exito' : 'fracaso');
+  }
+  // A stopped, fuel-less aircraft on the runway cannot hang the game (a completed landing, handled below, wins).
+  if (w.flight.fuelKg <= 0 && w.flight.speed < 1 && onRunwayGround(m, w) && !(m.airborne && safe)) {
+    return finish(m, 'fracaso');
   }
 
   let phase: Phase = m.phase;
