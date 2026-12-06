@@ -60,10 +60,14 @@ function withPhase(m: MissionState, w: WorldState, phase: Phase): MissionState {
 
 /** On the runway, slow and on the ground: a safe landing (or rollout). */
 function landed(m: MissionState, w: WorldState): boolean {
-  const { position: p, speed } = w.flight;
-  const { maxSpeedMs, maxAglM } = m.spec.landing;
-  return onRunway(p.x, p.z) && speed <= maxSpeedMs && p.y - heightAt(p.x, p.z) <= maxAglM
+  return onRunwayGround(m, w) && w.flight.speed <= m.spec.landing.maxSpeedMs
     && checkImpact(w.flight) === 'none';
+}
+
+/** Over the runway footprint and within the landing AGL limit (speed unconstrained). */
+function onRunwayGround(m: MissionState, w: WorldState): boolean {
+  const p = w.flight.position;
+  return onRunway(p.x, p.z) && p.y - heightAt(p.x, p.z) <= m.spec.landing.maxAglM;
 }
 
 export function advance(m: MissionState, w: WorldState): MissionState {
@@ -92,7 +96,7 @@ export function advance(m: MissionState, w: WorldState): MissionState {
   if (checkImpact(w.flight) !== 'none' || m.damage >= spec.lethalDamage) return finish(m, 'derribado');
   const safe = landed(m, w);
   // Flame-out only fails the mission away from the runway; on it, the rollout finishes.
-  if (w.flight.fuelKg <= 0 && !onRunway(x, z)) return finish(m, 'fracaso');
+  if (w.flight.fuelKg <= 0 && !onRunwayGround(m, w)) return finish(m, 'fracaso');
   if (m.airborne && safe && m.phase !== 'aterrizaje') {
     // back on the ground before the landing phase: mission abandoned
     return finish(m, m.bombsInTarget > 0 ? 'exito' : 'fracaso');

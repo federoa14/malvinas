@@ -56,6 +56,7 @@ describe('loadGameData', () => {
     bad({ ...d.mission, phases: ph(0, { timeScale: Infinity }) });
     bad({ ...d.mission, phases: ph(0, { timeScale: NaN }) });
     bad({ ...d.mission, phases: ph(0, { id: 'volando' }) });
+    bad({ ...d.mission, phases: ph(1, { id: 'briefing' }) });
     const t = d.mission.target;
     bad({ ...d.mission, target: { ...t, areaRadiusM: 0 } });
     bad({ ...d.mission, target: { ...t, areaRadiusM: -5 } });

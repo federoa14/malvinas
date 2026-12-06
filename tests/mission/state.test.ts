@@ -136,6 +136,14 @@ describe('mission state machine', () => {
     expect(outcome(slow0)).toBe('exito');
   });
 
+  it('fuel-out sobre la huella de pista pero en el aire es fracaso', () => {
+    const over = (agl: number) => world({ x: R.x, y: heightAt(R.x, R.z) + agl, z: R.z }, {}, { speed: 120, gamma: 0, fuelKg: 0 });
+    for (const agl of [500, 50]) {
+      const m = advance(at('ingreso', { airborne: true }), over(agl));
+      expect(outcome(m)).toBe('fracaso');
+    }
+  });
+
   it('aterrizaje anticipado: exito solo con bomba en el objetivo', () => {
     const base = { airborne: true } as const;
     expect(outcome(advance(at('egreso', { ...base, bombsInTarget: 1 }), runwayWorld()))).toBe('exito');

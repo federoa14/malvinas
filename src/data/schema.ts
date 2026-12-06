@@ -194,6 +194,9 @@ export function validateGameData(raw: unknown): GameData {
     if (!isRec(p) || typeof p.id !== 'string' || typeof p.name !== 'string') {
       throw new DataError(`mission.phases[${i}]: requiere id y name`);
     }
+    if (phases.slice(0, i).some(q => (q as Rec).id === p.id)) {
+      throw new DataError(`mission.phases[${i}]: id de fase duplicado '${p.id}'`);
+    }
     if (!PHASE_IDS.includes(p.id as string)) throw new DataError(`mission.phases[${i}]: id de fase desconocido '${p.id}'`);
     if (typeof p.timeScale !== 'number' || !Number.isFinite(p.timeScale) || p.timeScale < 1) {
       throw new DataError(`mission.phases[${i}]: 'timeScale' debe ser numérico >= 1`);
