@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { ShipKind } from '../data/schema';
 import type { WorldState } from '../sim/world';
 import { heightAt } from '../world/terrain';
+import { buildAirfieldBuildings, buildCoastFeatures, buildRunway } from './landmarks';
 import { buildShip, buildSkyhawk, disposeObject } from './models';
 import { attitude, poseFor, type CameraMode } from './cameras';
 
@@ -12,6 +13,8 @@ const SEA_SIZE = 120000;
 const SKIRT_M = 80;       // skirt depth hiding LOD cracks between chunks
 const SKY_RADIUS = 40000;
 export const SEABED_Y = -8;
+/** The Skyhawk is drawn a bit larger than life so it reads clearly from the chase camera. */
+export const AIRCRAFT_VISUAL_SCALE = 1.5;
 /** Ship markers appear beyond this camera distance, m. */
 export const MARKER_MIN_DIST_M = 2500;
 /** Guaranteed terrain extent around the player (worst case: player on a chunk edge). */
@@ -40,11 +43,36 @@ export function buildSkyDome(): THREE.Mesh {
   return mesh;
 }
 
-/** Height-tinted colour: steppe, scrub and bare ground; beach near sea level. */
-function terrainColor(h: number, out: THREE.Color): THREE.Color {
-  if (h < 3) return out.setHex(0x8d8468);
-  if (h < 60) return out.setHex(0x6f7449).lerp(new THREE.Color(0x857a52), Math.min(1, h / 60));
-  return out.setHex(0x857a52).lerp(new THREE.Color(0x6c675a), Math.min(1, (h - 60) / 300));
+function vhash(ix: number, iz: number): number {
+  let h = (Math.imul(ix, 374761393) + Math.imul(iz, 668265263)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+/** Smooth value noise in [0,1]. */
+export function vnoise(x: number, z: number): number {
+  const ix = Math.floor(x), iz = Math.floor(z), fx = x - ix, fz = z - iz;
+  const sx = fx * fx * (3 - 2 * fx), sz = fz * fz * (3 - 2 * fz);
+  const a = vhash(ix, iz), b = vhash(ix + 1, iz), c = vhash(ix, iz + 1), d = vhash(ix + 1, iz + 1);
+  return a + (b - a) * sx + (c - a) * sz + (a - b - c + d) * sx * sz;
+}
+
+const C_BEACH = new THREE.Color(0xb3a47a), C_STEPPE = new THREE.Color(0x7d8a4c), C_GRASS = new THREE.Color(0x667a3c);
+const C_SCRUB = new THREE.Color(0x5a5636), C_SAND = new THREE.Color(0xa59468), C_ROCK = new THREE.Color(0x7c776a);
+const _tmp = new THREE.Color();
+
+/**
+ * Terrain colour: patches of steppe grass, dry sand, dark scrub and, with height, bare rock, so the ground has
+ * visible variation (speed and altitude read against it). Deterministic in world x,z.
+ */
+export function terrainColor(h: number, out: THREE.Color, x = 0, z = 0): THREE.Color {
+  const patch = vnoise(x / 700, z / 700);
+  const fine = vnoise(x / 120, z / 120);
+  if (h < 3) return out.copy(C_BEACH).lerp(C_SAND, fine * 0.5);
+  out.copy(C_GRASS).lerp(C_STEPPE, patch);
+  out.lerp(_tmp.copy(C_SAND), Math.max(0, vnoise(x / 1500 + 9, z / 1500 + 4) - 0.55) * 2.2);
+  out.lerp(_tmp.copy(C_SCRUB), Math.max(0, fine - 0.55) * 1.8);
+  out.lerp(_tmp.copy(C_ROCK), Math.min(1, Math.max(0, (h - 80) / 220)));
+  return out;
 }
 
 /**
@@ -74,7 +102,7 @@ export function buildTerrainGeometry(cx: number, cz: number, size: number, segs:
       // Over the sea heightAt is 0: sink the seabed below the wave troughs (sea plane at -0.3, waves +-2.4),
       // otherwise the terrain floor at y=0 hides the sea.
       positions.set([lx, h > 0 ? h : SEABED_Y, lz], k * 3);
-      terrainColor(h, col);
+      terrainColor(h, col, x0 + lx, z0 + lz);
       colors.set([col.r, col.g, col.b], k * 3);
     }
   }
@@ -124,6 +152,21 @@ export function createGameScene(): {
   const sky = buildSkyDome();
   scene.add(sky);
   const terrainMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0, side: THREE.DoubleSide });
+  // Fine procedural detail in the fragment shader (value noise at 4/20/90 m) so the ground has texture at low altitude.
+  terrainMat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWorldPos;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying vec3 vWorldPos;
+        float th(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float tn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
+          return mix(mix(th(i), th(i+vec2(1,0)), f.x), mix(th(i+vec2(0,1)), th(i+vec2(1,1)), f.x), f.y); }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        float terrainDetail = 0.55 * tn(vWorldPos.xz / 4.0) + 0.3 * tn(vWorldPos.xz / 20.0) + 0.15 * tn(vWorldPos.xz / 90.0);
+        diffuseColor.rgb *= 0.72 + 0.5 * terrainDetail;`);
+  };
 
   const camera = new THREE.PerspectiveCamera(65, 16 / 9, 1, 60000);
 
@@ -156,7 +199,17 @@ export function createGameScene(): {
   const chunks = new Map<string, { mesh: THREE.Mesh; segs: number }>();
 
   const aircraft = buildSkyhawk();
+  aircraft.scale.setScalar(AIRCRAFT_VISUAL_SCALE);
   scene.add(aircraft);
+  // Fake ground shadow under the aircraft: a dark ellipse on the surface helps judge height and speed.
+  const shadow = new THREE.Mesh(
+    new THREE.CircleGeometry(1, 20),
+    new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }),
+  );
+  shadow.name = 'aircraft_shadow';
+  shadow.rotation.x = -Math.PI / 2;
+  scene.add(shadow);
+  scene.add(buildRunway(), buildAirfieldBuildings(), buildCoastFeatures());
 
   const shipMeshes = new Map<string, THREE.Group>();
   // Distant markers: a ship is ~120 m long, a few pixels beyond a couple of km (and inside fog); a fixed-size
@@ -168,7 +221,7 @@ export function createGameScene(): {
   const bombMat = new THREE.MeshStandardMaterial({ color: 0x8a7c58, roughness: 0.8 });
   let tankerMesh: THREE.Group | null = null;
   const kindOf = new Map<string, ShipKind>();
-  let mode: CameraMode = 'cockpit';
+  let mode: CameraMode = 'chase'; // external view by default: the aircraft must be visible (C toggles the cockpit)
 
   function updateTerrain(px: number, pz: number) {
     const ccx = Math.floor(px / CHUNK);
@@ -222,6 +275,13 @@ export function createGameScene(): {
     aircraft.position.set(f.position.x, f.position.y, f.position.z);
     aircraft.quaternion.copy(attitude(f));
     aircraft.visible = mode === 'chase';
+    const ground = Math.max(heightAt(f.position.x, f.position.z), 0);
+    const agl = f.position.y - ground;
+    shadow.visible = agl < 3000;
+    shadow.position.set(f.position.x, ground + 0.4, f.position.z);
+    shadow.rotation.z = f.heading;
+    shadow.scale.set(5 + agl * 0.01, 9 + agl * 0.02, 1);
+    (shadow.material as THREE.MeshBasicMaterial).opacity = Math.max(0.08, 0.38 - agl / 4000);
 
     for (const s of state.ships) kindOf.set(s.id, s.kind);
     sync(shipMeshes, state.ships.filter((s) => s.hp > 0).map((s) => s.id), (id) => buildShip(kindOf.get(id) ?? 'frigate'));

@@ -15,6 +15,8 @@ export interface BriefingContent {
   provisionalNotice: string;
   controls: string;
   acknowledgeLabel: string;
+  /** 'Cómo jugar': the mission sequence and keys, numbers from the data. */
+  howTo: string[];
 }
 
 /** Modelo puro del briefing a partir de los datos. */
@@ -27,6 +29,14 @@ export function buildBriefing(data: GameData): BriefingContent {
     provisionalNotice: data.scramble.verified ? '' : PROVISIONAL_NOTICE,
     controls: HELP_TEXT,
     acknowledgeLabel: 'Entendido (Enter)',
+    howTo: [
+      'Alistamiento: seguí los pasos en pantalla (Enter y Espacio mantenido).',
+      `Despegue: motor al máximo (Shift) hasta ${Math.round(data.mission.takeoff.rotateSpeedMs * 3.6)} km/h, levantá el morro con S y subí.`,
+      'Reabastecimiento (opcional): acercate al reabastecedor, rombo amarillo, y igualá su velocidad.',
+      'Ingreso: seguí la flecha y el rumbo hacia San Carlos; bajá cerca del mar.',
+      'Ataque: llevá el círculo sobre un buque; con SOLTAR en pantalla, Espacio.',
+      'Regreso: volvé a Río Gallegos, tocá la pista despacio y frená con Ctrl.',
+    ],
   };
 }
 
@@ -35,6 +45,9 @@ const STYLE = `
  color:#d8dccf;font:14px/1.5 ui-monospace,Menlo,Consolas,monospace;z-index:30}
 #briefing .panel{max-width:560px;padding:24px 28px;border:1px solid #5b6252;background:#1a1e19;border-radius:6px}
 #briefing h1{font-size:20px;margin:0 0 12px;color:#eef0e4;font-weight:normal;letter-spacing:.06em}
+#briefing h2.how{font-size:14px;margin:12px 0 4px;color:#eef0e4;font-weight:normal;letter-spacing:.06em}
+#briefing ol{margin:0;padding-left:20px;font-size:13px;color:#d8dccf}
+#briefing .panel{max-height:92vh;overflow:auto}
 #briefing .note{color:#9aa08c;font-size:12px;margin-top:10px}
 #briefing .prov{color:#c9a86a;font-size:12px;margin-top:6px}
 #briefing button{margin-top:16px;padding:6px 14px;background:#2b3227;color:#eef0e4;border:1px solid #5b6252;border-radius:4px;font:inherit;cursor:pointer}
@@ -67,6 +80,10 @@ function build(c: BriefingContent): Refs {
   add('h1', '', c.title);
   add('p', '', c.objective);
   add('p', 'note', c.compositeNotice);
+  add('h2', 'how', 'Cómo jugar');
+  const ol = document.createElement('ol');
+  for (const line of c.howTo) { const li = document.createElement('li'); li.textContent = line; ol.appendChild(li); }
+  panel.appendChild(ol);
   add('p', 'note', c.controls);
   if (c.provisionalNotice) add('p', 'prov', c.provisionalNotice);
   const btn = add('button', '', c.acknowledgeLabel) as HTMLButtonElement;

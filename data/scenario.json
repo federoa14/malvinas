@@ -9,7 +9,8 @@
     "bombShipDamage": 50,
     "groundBrakeMs2": 4,
     "groundRollMs2": 0.3,
-    "bombLoad": 4
+    "bombLoad": 4,
+    "shipMarkerRangeM": 15000
   },
   "tanker": {
     "aheadM": 40000

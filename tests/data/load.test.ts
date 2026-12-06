@@ -174,4 +174,13 @@ describe('scramble (alistamiento)', () => {
     expect(d.defenses.sea_dart.verified).toBe(false);
     expect(d.scenario.defenses.some(x => x.defenseId === 'sea_dart' && x.mount?.shipId === 'ship_b')).toBe(true);
   });
+
+  it('mission.takeoff.rotateSpeedMs y scenario.gameplay.shipMarkerRangeM: obligatorios y > 0', () => {
+    const d = loadGameData();
+    expect(d.mission.takeoff.rotateSpeedMs).toBeGreaterThan(d.aircraft.a4b.stallSpeedMs);
+    for (const v of [undefined, 0, -3]) {
+      expect(() => validateGameData({ ...d, mission: { ...d.mission, takeoff: { ...d.mission.takeoff, rotateSpeedMs: v } } })).toThrow(DataError);
+      expect(() => validateGameData({ ...d, scenario: { ...d.scenario, gameplay: { ...d.scenario.gameplay, shipMarkerRangeM: v } } })).toThrow(DataError);
+    }
+  });
 });

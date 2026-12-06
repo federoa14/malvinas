@@ -3,7 +3,7 @@ import { loadGameData } from '../../src/data/load';
 import { DataError, validateGameData } from '../../src/data/schema';
 import { initialFlight } from '../../src/sim/flight';
 import {
-  releaseBomb, stepBomb, resolveImpact, stepBombWithTerrain, bombImpactPoint, findShipHit,
+  predictImpact, releaseBomb, stepBomb, resolveImpact, stepBombWithTerrain, bombImpactPoint, findShipHit,
 } from '../../src/sim/weapons';
 import type { Bomb, ShipState } from '../../src/sim/world';
 import { heightAt, isSea } from '../../src/world/terrain';
@@ -216,5 +216,24 @@ describe('esquema de armas', () => {
     bad({ blastRadiusM: 0 });
     bad({ verified: undefined });
     expect(d.weapons.bomb_mk82.verified).toBe(false);
+  });
+});
+
+describe('predictImpact', () => {
+  it('coincide con la caida real: alcance balistico y armado segun la altura', () => {
+    const level = (alt: number) => ({ ...initialFlight(aircraft, { speed: 200, heading: Math.PI / 2, altitude: alt, position: { x: -5200, y: alt, z: -2500 } }) });
+    const p = predictImpact(level(300), w)!;
+    expect(p.surface).toBe('sea');
+    expect(p.position.x - -5200).toBeCloseTo(200 * Math.sqrt((2 * 300) / 9.80665), 0);
+    expect(p.armed).toBe(true);
+    expect(p.timeS).toBeCloseTo(Math.sqrt((2 * 300) / 9.80665), 1);
+    expect(predictImpact(level(20), w)!.armed).toBe(false);
+    // coincide con la bomba realmente soltada
+    const real = dropUntilImpact(releaseBomb(level(300), w))!;
+    expect(real.position.x).toBeCloseTo(p.position.x, 0);
+  });
+  it('devuelve null si no hay impacto dentro del horizonte', () => {
+    const s = initialFlight(aircraft, { speed: 200, altitude: 60000, position: { x: -5200, y: 60000, z: 0 } });
+    expect(predictImpact(s, w, 5)).toBeNull();
   });
 });

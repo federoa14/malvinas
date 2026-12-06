@@ -10,7 +10,10 @@ import { createAlarm } from './ui/alarm';
 import { buildBriefing, disposeBriefing, renderBriefing } from './ui/briefing';
 import { disposeCockpit, renderCockpit } from './ui/cockpit';
 import { renderCredits } from './ui/credits';
-import { disposeHud, renderHud, showOutcome } from './ui/hud';
+import { guide } from './game/guidance';
+import { disposeHud, renderHud, showOutcome, toggleHelp } from './ui/hud';
+import { disposeMarkers, renderMarkers, type MarkerItem } from './ui/markers';
+import { disposeMinimap, renderMinimap } from './ui/minimap';
 
 /**
  * Punto de entrada: renderer, entrada, superposiciones y bucle requestAnimationFrame.
@@ -69,6 +72,7 @@ window.addEventListener('keydown', (e) => {
   if (e.repeat) return;
   // Enter solo cuenta para el alistamiento; el Enter que reconoce el briefing llega con fase 'briefing' y se ignora.
   if (e.code === 'Enter' && game.mission.phase === 'alistamiento') confirmEdge = true;
+  if (e.code === 'KeyH') toggleHelp();
   if (e.code === 'Space') spaceHeld = true;
   if (e.code === 'Escape' && game.mission.phase !== 'fin') pauseKey = true;
 });
@@ -97,6 +101,8 @@ function showEnd(g: Game): void {
   alarm.stop();
   disposeCockpit();
   disposeHud();
+  disposeMarkers();
+  disposeMinimap();
   const result = g.mission.result;
   if (!result) return;
   showOutcome(outcomeLine(result), () => renderCredits(document.body, () => location.reload()));
@@ -131,7 +137,19 @@ function frame(now: number): void {
     else {
       wiring.syncAlarm();
       if (game.mission.phase !== 'briefing') renderCockpit(game.world.flight, bombsRemaining(game));
-      renderHud(game);
+      const gd = guide(game, controls.throttle);
+      renderHud(game, gd);
+      if (game.mission.airborne) renderMinimap(game, gd); else disposeMinimap();
+      if (gs && game.mission.airborne) {
+        const items: MarkerItem[] = gd.shipMarkers.map(s => ({
+          id: s.id, kind: 'ship', label: `${s.name} · ${Math.round(s.distanceM / 100) / 10} km`, position: { x: s.position.x, y: 25, z: s.position.z },
+        }));
+        if (gd.waypoint && gd.nav) {
+          items.push({ id: 'wp', kind: 'waypoint', label: `${gd.waypoint.label} · ${gd.nav.distanceM >= 10000 ? Math.round(gd.nav.distanceM / 1000) : Math.round(gd.nav.distanceM / 100) / 10} km`, position: gd.waypoint.position });
+        }
+        if (gd.bomb && gd.bomb.cue && gd.bomb.cue !== 'sin-bombas') items.push({ id: 'pipper', kind: 'pipper', label: '', position: gd.bomb.impact, cue: gd.bomb.cue });
+        renderMarkers(items, gs.camera, window.innerWidth, window.innerHeight);
+      } else disposeMarkers();
     }
   }
 

@@ -52,7 +52,14 @@ export interface Game {
   mounts: Record<string, { shipId: string; dx: number; dy: number; dz: number }>;
   /** Acciones por flanco aun no consumidas por un paso fijo (un cuadro corto puede no correr ningun paso). */
   pending: { release: boolean; confirm: boolean };
+  /** Contacto con el reabastecedor en el paso anterior (para registrar conexion/perdida). */
+  linked: boolean;
+  /** Ultimos mensajes sobrios de la mision (maximo MAX_EVENTS), con la hora de simulacion. */
+  events: GameEvent[];
 }
+
+export interface GameEvent { t: number; text: string }
+export const MAX_EVENTS = 6;
 
 export const neutralInput = (): TickInput => ({
   controls: { pitch: 0, roll: 0, yaw: 0, throttle: 0 },
@@ -116,6 +123,8 @@ export function createGame(data: GameData): Game {
     stats: { bombsDropped: 0, detonations: 0, duds: 0, shipHits: 0 },
     mounts,
     pending: { release: false, confirm: false },
+    linked: false,
+    events: [],
   };
 }
 
@@ -189,6 +198,7 @@ function groundContact(f: FlightState, c: Controls, h: number, gp: GameData['sce
 /** One fixed simulation step (h seconds). */
 function simStep(g: Game, input: TickInput, h: number, confirm: boolean, release: boolean): Game {
   let { world, mission, scramble, rngState, nextBombId, stats } = g;
+  const ev: string[] = [];
   const time = world.time + h;
   const ships = moveShips(world.ships, h);
   const shipById = new Map(ships.map(s => [s.id, s]));
@@ -214,9 +224,10 @@ function simStep(g: Game, input: TickInput, h: number, confirm: boolean, release
 
   // Reabastecedor: vuela recto; transfiere combustible solo en la fase de reabastecimiento.
   let tanker = world.tanker ? stepTanker(world.tanker, h) : null;
+  let linkedNow = false;
   if (tanker && mission.phase === 'reabastecimiento') {
     const r = stepRefuelWithTanker(flight, tanker, h, g.data.refuel, spec.fuelCapacityKg);
-    flight = r.state; tanker = r.tanker;
+    flight = r.state; tanker = r.tanker; linkedNow = r.connected;
     if (r.connected && refuelComplete(flight, spec, g.data.scenario.gameplay.refuelDoneFraction)) mission = { ...mission, refuelDone: true };
   }
 
@@ -225,6 +236,9 @@ function simStep(g: Game, input: TickInput, h: number, confirm: boolean, release
   if (release && mission.airborne && stats.bombsDropped < g.data.scenario.gameplay.bombLoad) {
     bombs = [...bombs, releaseBomb(flight, g.data.weapons.bomb_mk82, `bomb_${nextBombId++}`)];
     stats = { ...stats, bombsDropped: stats.bombsDropped + 1 };
+    ev.push(`Bomba soltada (quedan ${g.data.scenario.gameplay.bombLoad - stats.bombsDropped})`);
+  } else if (release && mission.airborne) {
+    ev.push('Sin bombas');
   }
   const weapon = g.data.weapons.bomb_mk82;
   const kept: Bomb[] = [];
@@ -232,13 +246,20 @@ function simStep(g: Game, input: TickInput, h: number, confirm: boolean, release
   for (const b of bombs) {
     const r = stepBombWithTerrain(b, h);
     if (!r.impact) { kept.push(r.bomb); continue; }
-    if (resolveImpact(r.impact.bomb) === 'falla') { stats = { ...stats, duds: stats.duds + 1 }; continue; }
+    if (resolveImpact(r.impact.bomb) === 'falla') {
+      stats = { ...stats, duds: stats.duds + 1 };
+      ev.push('Bomba sin armar: se soltó demasiado baja');
+      continue;
+    }
     stats = { ...stats, detonations: stats.detonations + 1 };
     defenses = applyBombDamage(defenses, r.impact.position, weapon.blastRadiusM);
     const hit = findShipHit(r.impact, shipsNow, weapon.blastRadiusM, g.data.shipClasses);
     if (hit) {
       stats = { ...stats, shipHits: stats.shipHits + 1 };
       shipsNow = shipsNow.map(s => (s.id === hit.id ? { ...s, hp: Math.max(0, s.hp - g.data.scenario.gameplay.bombShipDamage) } : s));
+      ev.push(`Impacto en ${g.data.missionShips[hit.id]?.name ?? hit.id}`);
+    } else {
+      ev.push(r.impact.surface === 'sea' ? 'Bomba al agua: fuera del blanco' : 'Bomba sobre tierra: sin blancos');
     }
   }
 
@@ -253,8 +274,19 @@ function simStep(g: Game, input: TickInput, h: number, confirm: boolean, release
   defenses = defenses.map(d => byId.get(d.id) ?? d);
   const hits: Hit[] = dres.hits;
 
+  if (linkedNow && !g.linked) ev.push('Contacto con el reabastecedor');
+  if (!linkedNow && g.linked) ev.push('Contacto perdido');
+  if (hits.length > 0) ev.push('Impacto recibido en el avión');
+
   world = { time, flight, ships: shipsNow, bombs: kept, tanker, defenses, hits };
-  return { ...g, world, mission: advance(mission, world), scramble, rngState, nextBombId, stats };
+  // Sobrio y breve: se descarta un mensaje identico al ultimo si ocurrio hace menos de 2 s de simulacion.
+  let events = g.events;
+  for (const text of ev) {
+    const last = events[events.length - 1];
+    if (last && last.text === text && time - last.t < 2) continue;
+    events = [...events, { t: time, text }].slice(-MAX_EVENTS);
+  }
+  return { ...g, world, mission: advance(mission, world), scramble, rngState, nextBombId, stats, linked: linkedNow, events };
 }
 
 /**

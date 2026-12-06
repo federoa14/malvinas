@@ -179,3 +179,24 @@ export function findShipHit(
   }
   return best;
 }
+
+/**
+ * Where a bomb released NOW (same ballistics as a real release, no wind) would hit: the impact, its time of
+ * fall and whether the fuze would have armed. Null if nothing is hit within horizonS. Used for the aiming aid.
+ */
+export function predictImpact(
+  s: FlightState,
+  w: WeaponSpec,
+  horizonS = 90,
+): (BombImpact & { timeS: number; armed: boolean }) | null {
+  let b = releaseBomb(s, w, 'predict');
+  const dt = 0.1;
+  for (let t = 0; t < horizonS; t += dt) {
+    const r = stepBombWithTerrain(b, dt);
+    if (r.impact) {
+      return { ...r.impact, timeS: t + (r.impact.bomb.age - b.age), armed: resolveImpact(r.impact.bomb) === 'detona' };
+    }
+    b = r.bomb;
+  }
+  return null;
+}

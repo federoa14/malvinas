@@ -568,3 +568,65 @@ describe('mision completa con defensas vivas', () => {
     expect(g.world.time - t0).toBeGreaterThan(1.9); // 0.1 s reales = 2 s simulados
   }, 180_000);
 });
+
+describe('mensajes de la mision (registro de eventos)', () => {
+  const last = (g: Game) => g.events.map(e => e.text).join(' | ');
+  const REL2 = { release: true, toggleCamera: false, pause: false };
+
+  it('soltar, sin armar, impacto en buque y bomba al agua quedan registrados con tono sobrio', () => {
+    // impacto en buque
+    let g = flight1x(createGame(data), 'strait');
+    g = { ...g, world: { ...g.world, defenses: [] } };
+    const ship = g.world.ships[2];
+    const range = 200 * Math.sqrt((2 * 300) / 9.80665);
+    g = teleport(g, ship.position.x - range, 300, ship.position.z, Math.PI / 2, 200);
+    const fly = (s: Game) => inp(autopilot(s, { heading: Math.PI / 2, altitude: 300, speed: 200 }));
+    g = tick(g, { ...fly(g), actions: REL2 }, DT);
+    expect(last(g)).toMatch(/Bomba soltada/);
+    g = runUntil(g, s => s.world.bombs.length === 0, fly, 60 * 20);
+    expect(last(g)).toMatch(/Impacto en Buque C/);
+    // sin armar
+    let d = flight1x(createGame(data), 'strait');
+    d = { ...d, world: { ...d.world, defenses: [] } };
+    const r20 = 200 * Math.sqrt((2 * 20) / 9.80665);
+    d = teleport(d, ship.position.x - r20, 20, ship.position.z, Math.PI / 2, 200);
+    const fly20 = (s: Game) => inp(autopilot(s, { heading: Math.PI / 2, altitude: 20, speed: 200 }));
+    d = tick(d, { ...fly20(d), actions: REL2 }, DT);
+    d = runUntil(d, s => s.world.bombs.length === 0, fly20, 60 * 20);
+    expect(last(d)).toMatch(/sin armar/i);
+    // al agua (lejos de buques)
+    let w = flight1x(createGame(data), 'strait');
+    w = { ...w, world: { ...w.world, defenses: [] } };
+    w = teleport(w, -20000 + 3000, 300, 9000, Math.PI / 2, 200);
+    const flyW = (s: Game) => inp(autopilot(s, { heading: Math.PI / 2, altitude: 300, speed: 200 }));
+    w = tick(w, { ...flyW(w), actions: REL2 }, DT);
+    w = runUntil(w, s => s.world.bombs.length === 0, flyW, 60 * 20);
+    expect(last(w)).toMatch(/al agua|sobre tierra/i);
+  });
+
+  it('los mensajes son pocos (maximo 6) y llevan la hora de simulacion', () => {
+    let g = flight1x(createGame(data));
+    g = { ...g, world: { ...g.world, defenses: [] } };
+    for (let i = 0; i < 4; i++) {
+      g = tick(g, inp(autopilot(g, { heading: Math.PI / 2, altitude: 1500 }), { actions: REL2 }), DT);
+      g = tick(g, inp(autopilot(g, { heading: Math.PI / 2, altitude: 1500 })), DT);
+    }
+    expect(g.events.length).toBeLessThanOrEqual(6);
+    expect(g.events.every(e => Number.isFinite(e.t))).toBe(true);
+  });
+
+  it('contacto con el reabastecedor y su perdida quedan registrados', () => {
+    let g = flight1x(createGame(data), 'approach');
+    const tk = g.world.tanker!;
+    g = { ...g, mission: { ...g.mission, phase: 'reabastecimiento', refuelDone: false, airborne: true },
+      world: { ...g.world, tanker: { ...tk, position: { x: -60000 + 15, y: 1500, z: 0 }, velocity: { x: 200, y: 0, z: 0 } }, defenses: [] } };
+    g = teleport(g, -60000, 1500, 0, Math.PI / 2, 200);
+    g = tick(g, inp(autopilot(g, { heading: Math.PI / 2, altitude: 1500, speed: 200 })), DT);
+    expect(g.linked).toBe(true);
+    expect(last(g)).toMatch(/Contacto con el reabastecedor/);
+    g = teleport(g, -60000 - 500, 1500, 0, Math.PI / 2, 200);
+    g = tick(g, inp(autopilot(g, { heading: Math.PI / 2, altitude: 1500, speed: 200 })), DT);
+    expect(g.linked).toBe(false);
+    expect(last(g)).toMatch(/Contacto perdido/);
+  });
+});

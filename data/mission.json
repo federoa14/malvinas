@@ -53,7 +53,8 @@
   },
   "takeoff": {
     "altitudeAglM": 50,
-    "distanceM": 3000
+    "distanceM": 3000,
+    "rotateSpeedMs": 78
   },
   "landing": {
     "maxSpeedMs": 30,

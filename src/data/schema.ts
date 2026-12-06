@@ -75,7 +75,7 @@ export interface MissionSpec {
   /** Target area (San Carlos strait centre) and trigger radii, metres; x east, z south. */
   target: { x: number; z: number; areaRadiusM: number; ingresoRadiusM: number; egresoRadiusM: number };
   /** Takeoff counts as complete beyond distanceM from the runway centre and above altitudeAglM. */
-  takeoff: { altitudeAglM: number; distanceM: number };
+  takeoff: { altitudeAglM: number; distanceM: number; rotateSpeedMs: number };
   /** Safe landing: on the runway, below maxSpeedMs and within maxAglM of the ground. */
   landing: { maxSpeedMs: number; maxAglM: number };
   /** Time acceleration is disabled when a defense is within this distance of the aircraft. */
@@ -167,6 +167,8 @@ export interface ScenarioSpec {
     groundRollMs2: number;
     /** Bombs carried (integer > 0). PLACEHOLDER. */
     bombLoad: number;
+    /** Ships closer than this get an on-screen marker and bombing aid becomes active, m. PLACEHOLDER. */
+    shipMarkerRangeM: number;
   };
   tanker: { aheadM: number };
   ships: { id: string; x: number; z: number; vx: number; vz: number }[];
@@ -284,7 +286,7 @@ export function validateGameData(raw: unknown): GameData {
   const mi = raw.mission as Rec;
   for (const [k, nums] of Object.entries({
     target: ['x', 'z', 'areaRadiusM', 'ingresoRadiusM', 'egresoRadiusM'],
-    takeoff: ['altitudeAglM', 'distanceM'],
+    takeoff: ['altitudeAglM', 'distanceM', 'rotateSpeedMs'],
     landing: ['maxSpeedMs', 'maxAglM'],
   })) {
     const o = mi[k];
@@ -295,6 +297,7 @@ export function validateGameData(raw: unknown): GameData {
       }
     }
   }
+  if (!((mi.takeoff as Rec).rotateSpeedMs as number > 0)) throw new DataError('mission.takeoff: rotateSpeedMs debe ser > 0');
   const tg = mi.target as Rec as { areaRadiusM: number; ingresoRadiusM: number; egresoRadiusM: number };
   if (!(tg.areaRadiusM > 0 && tg.areaRadiusM < tg.ingresoRadiusM && tg.ingresoRadiusM < tg.egresoRadiusM)) {
     throw new DataError('mission.target: se requiere 0 < areaRadiusM < ingresoRadiusM < egresoRadiusM');
@@ -349,12 +352,12 @@ function validateScenario(raw: Rec): void {
     return o;
   };
   const gp = num('scenario.gameplay', sc.gameplay,
-    ['startFuelFraction', 'refuelDoneFraction', 'shipHp', 'bombShipDamage', 'groundBrakeMs2', 'groundRollMs2', 'bombLoad']) as
+    ['startFuelFraction', 'refuelDoneFraction', 'shipHp', 'bombShipDamage', 'groundBrakeMs2', 'groundRollMs2', 'bombLoad', 'shipMarkerRangeM']) as
     ScenarioSpec['gameplay'];
   if (!(gp.startFuelFraction > 0 && gp.startFuelFraction <= 1 && gp.refuelDoneFraction > 0 && gp.refuelDoneFraction <= 1 &&
     gp.shipHp > 0 && gp.bombShipDamage > 0 && gp.groundBrakeMs2 >= 0 && gp.groundRollMs2 >= 0 &&
-    Number.isInteger(gp.bombLoad) && gp.bombLoad > 0)) {
-    throw new DataError('scenario.gameplay: fracciones en (0,1], shipHp y bombShipDamage > 0, frenado >= 0, bombLoad entero > 0');
+    Number.isInteger(gp.bombLoad) && gp.bombLoad > 0 && gp.shipMarkerRangeM > 0)) {
+    throw new DataError('scenario.gameplay: fracciones en (0,1], shipHp y bombShipDamage > 0, frenado >= 0, bombLoad entero > 0, shipMarkerRangeM > 0');
   }
   const tk = num('scenario.tanker', sc.tanker, ['aheadM']);
   if (!((tk.aheadM as number) >= 0)) throw new DataError('scenario.tanker: aheadM debe ser >= 0');
