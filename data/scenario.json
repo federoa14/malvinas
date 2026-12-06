@@ -1,0 +1,28 @@
+{
+  "id": "scenario_san_carlos",
+  "name": "Escenario de la misión tipo (valores de juego provisionales)",
+  "verified": false,
+  "gameplay": {
+    "startFuelFraction": 0.6,
+    "refuelDoneFraction": 0.95,
+    "shipHp": 100,
+    "bombShipDamage": 50,
+    "groundBrakeMs2": 4,
+    "groundRollMs2": 0.3
+  },
+  "tanker": { "aheadM": 40000 },
+  "ships": [
+    { "id": "ship_a", "x": -3000, "z": -2500, "vx": 0, "vz": 3 },
+    { "id": "ship_b", "x": -5500, "z": 1500, "vx": 0, "vz": -2.5 },
+    { "id": "ship_c", "x": -2000, "z": 3000, "vx": 0, "vz": 1.5 }
+  ],
+  "defenses": [
+    { "id": "sw_a", "defenseId": "sea_wolf", "x": -3000, "y": 12, "z": -2500, "hp": 1, "mount": { "shipId": "ship_a", "dx": 0, "dy": 12, "dz": 0 } },
+    { "id": "sw_b", "defenseId": "sea_wolf", "x": -5500, "y": 14, "z": 1500, "hp": 1, "mount": { "shipId": "ship_b", "dx": 0, "dy": 14, "dz": 0 } },
+    { "id": "gun_a", "defenseId": "aa_gun", "x": -3000, "y": 10, "z": -2500, "hp": 1, "mount": { "shipId": "ship_a", "dx": 0, "dy": 10, "dz": 20 } },
+    { "id": "gun_c", "defenseId": "aa_gun", "x": -2000, "y": 10, "z": 3000, "hp": 1, "mount": { "shipId": "ship_c", "dx": 0, "dy": 10, "dz": 0 } },
+    { "id": "rapier_1", "defenseId": "rapier", "x": 3200, "y": 40, "z": -1800, "hp": 1 },
+    { "id": "blowpipe_1", "defenseId": "blowpipe", "x": 3000, "y": 40, "z": 2600, "hp": 1 },
+    { "id": "harrier_1", "defenseId": "sea_harrier_patrol", "x": -9000, "y": 2500, "z": -1000, "hp": 1 }
+  ]
+}

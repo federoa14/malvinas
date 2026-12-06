@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { loadGameData } from '../../src/data/load';
 import {
   createGame, tick, neutralInput, acknowledge, setPaused, skipToFlight, isAlarmActive, outcomeLine,
-  FIXED_STEP_S, MAX_REAL_DT_S, MAX_STEPS_PER_TICK, SHIP_HP, BOMB_SHIP_DAMAGE,
+  FIXED_STEP_S, MAX_REAL_DT_S, MAX_STEPS_PER_TICK,
   type Game, type TickInput,
 } from '../../src/game/loop';
 import type { Controls } from '../../src/sim/flight';
@@ -10,6 +10,8 @@ import { currentStep } from '../../src/ui/scramble';
 import { RIO_GALLEGOS_RUNWAY, heightAt, onRunway } from '../../src/world/terrain';
 
 const data = loadGameData();
+const SHIP_HP = data.scenario.gameplay.shipHp;
+const BOMB_SHIP_DAMAGE = data.scenario.gameplay.bombShipDamage;
 const DT = 1 / 60;
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
@@ -358,4 +360,186 @@ describe('mision completa', () => {
     const t = g.world.time;
     expect(tick(g, inp(), 0.1).world.time).toBe(t);
   });
+});
+
+const REL = { release: true, toggleCamera: false, pause: false };
+
+describe('acciones por flanco con cuadros cortos (144 y 240 Hz)', () => {
+  for (const hz of [144, 240]) {
+    it(`soltar bomba a ${hz} Hz tiene efecto exactamente una vez, aunque el cuadro no corra ningun paso`, () => {
+      let g = flight1x(createGame(data));
+      g = { ...g, world: { ...g.world, defenses: [] } };
+      const dt = 1 / hz;
+      // el primer tick acumula menos de un paso fijo: sin el latch la pulsacion se perderia
+      const g1 = tick(g, inp(undefined, { actions: REL }), dt);
+      expect(g1.world.time).toBe(g.world.time); // no corrio ningun paso
+      let cur = g1;
+      for (let i = 0; i < hz; i++) cur = tick(cur, inp(), dt);
+      expect(cur.stats.bombsDropped).toBe(1);
+      expect(cur.world.bombs.length + cur.stats.detonations + cur.stats.duds).toBe(1);
+    });
+
+    it(`soltar bomba pulsada en cada cuadro (${hz} Hz) cuenta cada pulsacion una vez`, () => {
+      let g = flight1x(createGame(data));
+      g = { ...g, world: { ...g.world, defenses: [] } };
+      const dt = 1 / hz;
+      let presses = 0;
+      for (let i = 0; i < hz / 2; i++) {
+        const press = i % 17 === 0;
+        if (press) presses++;
+        g = tick(g, inp(undefined, { actions: { ...REL, release: press } }), dt);
+      }
+      for (let i = 0; i < 10; i++) g = tick(g, inp(), dt);
+      expect(g.stats.bombsDropped).toBe(presses);
+    });
+
+    it(`la confirmacion del alistamiento a ${hz} Hz avanza exactamente un paso`, () => {
+      let g = tick(acknowledge(createGame(data)), neutralInput(), 1 / 60);
+      expect(g.mission.phase).toBe('alistamiento');
+      const before = g.scramble.stepIndex;
+      const dt = 1 / hz;
+      const g1 = tick(g, inp(undefined, { confirm: true }), dt);
+      expect(g1.scramble.stepIndex).toBe(before); // el cuadro no corrio paso: aun pendiente
+      g = g1;
+      for (let i = 0; i < hz / 4; i++) g = tick(g, inp(), dt);
+      expect(g.scramble.stepIndex).toBe(before + 1);
+    });
+  }
+
+  it('pausar descarta lo pendiente de forma coherente: en pausa no se latchean acciones', () => {
+    let g = setPaused(flight1x(createGame(data)), true);
+    g = tick(g, inp(undefined, { actions: REL }), 1 / 144);
+    expect(g.pending.release).toBe(false);
+  });
+});
+
+describe('reabastecimiento real (sin teletransporte del avion tras colocarlo)', () => {
+  function behindTanker(): Game {
+    let g = flight1x(createGame(data), 'approach');
+    const tk = g.world.tanker!;
+    const heading = Math.PI / 2;
+    const tanker = { ...tk, position: { x: -60000 + 15, y: 1500, z: 0 }, velocity: { x: 200, y: 0, z: 0 } };
+    g = { ...g, mission: { ...g.mission, phase: 'reabastecimiento', refuelDone: false, airborne: true },
+      world: { ...g.world, tanker, defenses: [] } };
+    return teleport(g, -60000, 1500, 0, heading, 200);
+  }
+  const hold = (s: Game) => {
+    const t = s.world.tanker!;
+    const gap = t.position.x - s.world.flight.position.x; // objetivo: 15 m detras
+    const c = autopilot(s, { heading: Math.PI / 2, altitude: t.position.y, speed: 200 + 0.4 * (gap - 15) });
+    return inp(c);
+  };
+
+  it('en rango y a velocidad relativa baja: sube el combustible, baja el del reabastecedor y refuelDone se activa', () => {
+    let g = behindTanker();
+    const f0 = g.world.flight.fuelKg;
+    const t0 = g.world.tanker!.fuelAvailableKg;
+    g = runUntil(g, s => s.world.flight.fuelKg > f0 + 100, hold, 60 * 20);
+    expect(g.world.flight.fuelKg).toBeGreaterThan(f0 + 100);
+    expect(g.world.tanker!.fuelAvailableKg).toBeLessThan(t0);
+    expect(g.mission.refuelDone).toBe(false);
+    g = runUntil(g, s => s.mission.refuelDone, hold, 60 * 90);
+    expect(g.mission.refuelDone).toBe(true);
+    expect(g.world.flight.fuelKg).toBeGreaterThanOrEqual(data.aircraft.a4b.fuelCapacityKg * data.scenario.gameplay.refuelDoneFraction);
+    expect(g.mission.phase).toBe('ingreso'); // el reabastecimiento terminado libera la fase siguiente
+  });
+
+  it('fuera de rango (60 m) no transfiere nada', () => {
+    let g = behindTanker();
+    g = teleport(g, -60000 - 45, 1500, 0, Math.PI / 2, 200);
+    const f0 = g.world.flight.fuelKg;
+    for (let i = 0; i < 120; i++) g = tick(g, hold(g), DT);
+    expect(g.world.tanker!.fuelAvailableKg).toBe(data.aircraft.a4b.fuelCapacityKg);
+    expect(g.world.flight.fuelKg).toBeLessThanOrEqual(f0);
+  });
+});
+
+/** data con todas las defensas con probabilidad 1 y el dano indicado, para volver el resultado determinista. */
+const withDefenseDamage = (hitProbability: number, damage: number, cooldownS = 1) => ({
+  ...data,
+  defenses: Object.fromEntries(Object.entries(data.defenses).map(([k, d]) => [k, { ...d, hitProbability, damage, cooldownS }])),
+});
+
+describe('defensas reales a traves de tick()', () => {
+  const nearAA = (d: typeof data): Game => {
+    let g = flight1x(createGame(d), 'strait');
+    const sw = g.world.defenses.find(x => x.id === 'sw_a')!;
+    g = { ...g, world: { ...g.world, defenses: g.world.defenses.filter(x => x.id === 'sw_a'), ships: g.world.ships } };
+    return teleport(g, sw.position.x - 600, 60, sw.position.z, Math.PI / 2, 150);
+  };
+
+  it('un impacto de una defensa llega a MissionState.damage y al llegar al dano letal termina como derribado', () => {
+    const d = withDefenseDamage(1, 0.5, 1);
+    let g = nearAA(d);
+    const ctl = (s: Game) => inp(autopilot(s, { heading: Math.PI / 2, altitude: 60, speed: 150 }));
+    g = runUntil(g, s => s.mission.damage > 0, ctl, 60 * 10);
+    expect(g.mission.damage).toBeCloseTo(0.5, 9);
+    expect(g.mission.phase).not.toBe('fin');
+    g = runUntil(g, s => s.mission.phase === 'fin', ctl, 60 * 10);
+    expect(g.mission.result).toBe('derribado');
+    expect(g.mission.damage).toBeGreaterThanOrEqual(data.mission.lethalDamage);
+  });
+
+  it('las defensas usan los specs de los datos del juego (no los empaquetados)', () => {
+    let g = nearAA(withDefenseDamage(0, 0.5, 1)); // probabilidad 0: jamas impacta
+    for (let i = 0; i < 60 * 5; i++) g = tick(g, inp(autopilot(g, { heading: Math.PI / 2, altitude: 60, speed: 150 })), DT);
+    expect(g.mission.damage).toBe(0);
+  });
+
+  it('una defensa montada en un buque hundido (hp 0) deja de disparar y la montada en uno sano sigue', () => {
+    const d = withDefenseDamage(1, 0.05, 0.5);
+    let g = nearAA(d);
+    const ship = g.mounts.sw_a.shipId;
+    g = { ...g, world: { ...g.world, ships: g.world.ships.map(s => (s.id === ship ? { ...s, hp: 0 } : s)) } };
+    const ctl = (s: Game) => inp(autopilot(s, { heading: Math.PI / 2, altitude: 60, speed: 150 }));
+    for (let i = 0; i < 60 * 4; i++) g = tick(g, ctl(g), DT);
+    expect(g.mission.damage).toBe(0);
+    expect(g.world.defenses[0].hp).toBe(0);
+  });
+});
+
+describe('mision completa con defensas vivas', () => {
+  it('con las defensas activas en el ataque (dano no letal), el guion llega a exito y acumula dano', () => {
+    // Todas las defensas de los datos siguen en juego (cadencia, alcance, probabilidad); solo se reduce el dano
+    // por impacto para que el guion no dependa de esquivarlas.
+    const d = withDefenseDamage(1, 0.001, 0.5);
+    let g = toTakeoff(createGame(d));
+    expect(g.world.defenses.length).toBe(data.scenario.defenses.length);
+    const rwy = (RIO_GALLEGOS_RUNWAY.headingDeg * Math.PI) / 180;
+    g = runUntil(g, s => s.mission.phase !== 'despegue', s => {
+      const f = s.world.flight;
+      const c = autopilot(s, { heading: rwy, altitude: f.speed < 85 ? f.position.y : f.position.y + 100, throttle: 1 });
+      return inp(f.speed < 85 ? { ...c, pitch: 0, roll: 0 } : c);
+    }, 60 * 120);
+    g = teleport(g, -28000, 600, 0, Math.PI / 2, 200);
+    g = runUntil(g, s => s.mission.phase === 'ataque', s => inp(autopilot(s, { heading: Math.PI / 2, altitude: 600 })), 60 * 40);
+    expect(g.mission.phase).toBe('ataque');
+    g = teleport(g, -12000, 120, 0, Math.PI / 2, 200);
+    let dropped = false;
+    g = runUntil(g, s => dropped && s.world.bombs.length === 0, s => {
+      const f = s.world.flight;
+      const target = s.world.ships[2];
+      const hdg = Math.atan2(target.position.x - f.position.x, -(target.position.z - f.position.z));
+      const c = autopilot(s, { heading: hdg, altitude: 120, speed: 200 });
+      const range = f.speed * Math.sqrt((2 * f.position.y) / 9.80665);
+      const dist = Math.hypot(target.position.x - f.position.x, target.position.z - f.position.z);
+      if (!dropped && dist <= range) { dropped = true; return inp(c, { actions: REL }); }
+      return inp(c);
+    }, 60 * 120);
+    expect(dropped).toBe(true);
+    expect(g.mission.phase).not.toBe('fin');
+    expect(g.stats.shipHits).toBe(1);
+    expect(g.mission.damage).toBeGreaterThan(0); // las defensas vivas dispararon durante el ataque
+    expect(g.mission.damage).toBeLessThan(data.mission.lethalDamage);
+    // regreso: el tramo lejano va acelerado (x20) sin amenazas
+    g = runUntil(g, s => s.mission.phase === 'aterrizaje', s => inp(autopilot(s, { heading: -Math.PI / 2, altitude: 700, speed: 200 })), 60 * 900);
+    expect(g.mission.phase).toBe('aterrizaje');
+    // el caza (sin limite de giro) sigue persiguiendo y cuenta como amenaza: se retira para ver el tramo libre
+    g = { ...g, world: { ...g.world, defenses: [] } };
+    g = tick(g, inp(autopilot(g, { heading: -Math.PI / 2, altitude: 700, speed: 200 })), DT);
+    expect(g.mission.timeScale).toBe(20);
+    const t0 = g.world.time;
+    g = tick(g, inp(autopilot(g, { heading: -Math.PI / 2, altitude: 700, speed: 200 })), 0.1);
+    expect(g.world.time - t0).toBeGreaterThan(1.9); // 0.1 s reales = 2 s simulados
+  }, 180_000);
 });

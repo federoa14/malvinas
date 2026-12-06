@@ -35,12 +35,12 @@
     {
       "id": "egreso",
       "name": "Egreso",
-      "timeScale": 1
+      "timeScale": 20
     },
     {
       "id": "aterrizaje",
       "name": "Aterrizaje",
-      "timeScale": 1
+      "timeScale": 20
     }
   ],
   "verified": false,
@@ -60,5 +60,6 @@
     "maxAglM": 3
   },
   "threatRadiusM": 40000,
-  "lethalDamage": 1
+  "lethalDamage": 1,
+  "slowdownRadiusM": 30000
 }

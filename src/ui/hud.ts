@@ -22,8 +22,8 @@ const STYLE = `
 #hud .phase{background:rgba(20,24,20,.7);border:1px solid #5b6252;border-radius:4px;padding:3px 8px;display:inline-block}
 #hud .step{margin-top:6px;background:rgba(20,24,20,.82);border:1px solid #5b6252;border-radius:4px;padding:6px 10px;color:#eef0e4}
 #hud .step:empty{display:none}
-#hud-pause{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(10,12,10,.55);
- color:#eef0e4;font:18px ui-monospace,Menlo,Consolas,monospace;letter-spacing:.08em;z-index:20;pointer-events:none}
+#hud-pause{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(10,12,10,.45);
+ color:#eef0e4;font:18px ui-monospace,Menlo,Consolas,monospace;letter-spacing:.08em;z-index:50;pointer-events:none;text-align:center;padding:16px}
 #hud-pause.on{display:flex}
 #outcome{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(5,5,5,.88);
  color:#e8e4d8;font:400 clamp(18px,3vw,28px)/1.5 Georgia,'Times New Roman',serif;z-index:35;text-align:center;padding:24px}

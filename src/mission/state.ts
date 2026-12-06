@@ -51,11 +51,26 @@ function finish(m: MissionState, result: Outcome): MissionState {
   return { ...m, phase: 'fin', result, timeScale: 1 };
 }
 
+/**
+ * Phase change plus the time scale for the next steps. The data scale (>1) only applies away from threats:
+ * never within threatRadiusM of a live defense; in 'egreso' only beyond the egreso radius from the target;
+ * in 'aterrizaje' only beyond the egreso radius from the target AND farther than slowdownRadiusM from the
+ * Rio Gallegos runway (so the final approach and the target area run at 1x).
+ */
 function withPhase(m: MissionState, w: WorldState, phase: Phase): MissionState {
   const { x, z } = w.flight.position;
   const threat = w.defenses.some(d =>
     d.hp > 0 && Math.hypot(d.position.x - x, d.position.z - z) <= m.spec.threatRadiusM);
-  return { ...m, phase, timeScale: threat ? 1 : phaseScale(m.spec, phase) };
+  let scale = phaseScale(m.spec, phase);
+  if (scale > 1) {
+    const T = m.spec.target;
+    const nearTarget = Math.hypot(x - T.x, z - T.z) <= T.egresoRadiusM;
+    const nearRunway = Math.hypot(x - RIO_GALLEGOS_RUNWAY.x, z - RIO_GALLEGOS_RUNWAY.z) <= m.spec.slowdownRadiusM;
+    if (threat) scale = 1;
+    else if (phase === 'egreso' && nearTarget) scale = 1;
+    else if (phase === 'aterrizaje' && (nearTarget || nearRunway)) scale = 1;
+  }
+  return { ...m, phase, timeScale: scale };
 }
 
 /** On the runway, slow and on the ground: a safe landing (or rollout). */

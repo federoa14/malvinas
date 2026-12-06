@@ -25,7 +25,7 @@ export function formatHeading(rad: number): string {
 }
 
 const STYLE = `
-#cockpit{position:fixed;left:50%;bottom:12px;transform:translateX(-50%);display:flex;gap:10px;align-items:stretch;
+#cockpit{position:fixed;left:0;right:0;margin:0 auto;width:fit-content;bottom:12px;display:flex;gap:10px;align-items:stretch;
  font:12px/1.2 ui-monospace,Menlo,Consolas,monospace;color:#d8dccf;pointer-events:none;z-index:10}
 #cockpit .inst{background:rgba(20,24,20,.78);border:1px solid #5b6252;border-radius:6px;padding:6px 10px;min-width:92px;text-align:center}
 #cockpit .lbl{font-size:10px;letter-spacing:.12em;color:#9aa08c}
@@ -33,7 +33,9 @@ const STYLE = `
 #cockpit .sub{font-size:11px;color:#9aa08c}
 #cockpit svg{display:block;margin:2px auto}
 #cockpit .warn{color:#ff8a5c;min-height:14px;font-weight:bold}
-#cockpit .help{position:fixed;left:12px;bottom:12px;max-width:240px;background:rgba(20,24,20,.6);padding:4px 8px;border-radius:4px;font-size:10px;color:#9aa08c}
+#cockpit .help{position:fixed;right:12px;top:10px;left:auto;bottom:auto;max-width:260px;background:rgba(20,24,20,.6);padding:4px 8px;border-radius:4px;font-size:10px;line-height:1.4;color:#b4baa6}
+#cockpit{flex-wrap:wrap;justify-content:center;max-width:calc(100vw - 16px)}
+@media (max-width:640px){#cockpit .help{display:none}#cockpit .inst{min-width:70px;padding:4px 6px}#cockpit .val{font-size:18px}}
 `;
 
 interface Refs {

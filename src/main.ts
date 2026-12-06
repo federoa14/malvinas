@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { loadGameData } from './data/load';
 import {
-  acknowledge, createGame, isAlarmActive, outcomeLine, setPaused, skipToFlight, tick, type Game,
+  acknowledge, createGame, MAX_REAL_DT_S, outcomeLine, skipToFlight, tick, type Game,
 } from './game/loop';
 import { attachInput, consumeActions, readControls } from './input/controls';
+import { createPauseWiring } from './game/pause';
 import { createGameScene } from './render/scene';
 import { createAlarm } from './ui/alarm';
 import { buildBriefing, disposeBriefing, renderBriefing } from './ui/briefing';
@@ -20,7 +21,7 @@ import { disposeHud, renderHud, showOutcome } from './ui/hud';
  *  - attachInput marca "pausa" (alternar) en el blur; aqui se descarta esa marca y se pausa de forma explicita,
  *    para que un blur estando ya en pausa no la reanude.
  *  - Reanudar no salta el tiempo: el reloj real se actualiza en cada cuadro (tambien en pausa), y tick acota el dt.
- *  - Cambiar el tamano de la ventana solo ajusta el renderer y la camara; no toca la simulacion.
+ *  - Cambiar el tamano de la ventana ajusta el renderer y la camara y PAUSA (nunca acumula tiempo); se reanuda con P.
  */
 
 const params = new URLSearchParams(location.search);
@@ -28,7 +29,7 @@ const debug = params.has('debug');
 
 let game: Game = createGame(loadGameData());
 const spawn = params.get('spawn');
-if (debug && (spawn === 'approach' || spawn === 'strait' || spawn === 'ships')) game = skipToFlight(game, spawn);
+if (debug && (spawn === 'approach' || spawn === 'strait' || spawn === 'ships' || spawn === 'close')) game = skipToFlight(game, spawn);
 
 const app = document.getElementById('app') ?? document.body;
 
@@ -57,7 +58,6 @@ function resize(): void {
   gs.camera.aspect = w / h; // sin forzar 16:9
   gs.camera.updateProjectionMatrix();
 }
-window.addEventListener('resize', resize);
 resize();
 
 // ---- Entrada ----
@@ -74,16 +74,21 @@ window.addEventListener('keydown', (e) => {
 });
 window.addEventListener('keyup', (e) => { if (e.code === 'Space') spaceHeld = false; });
 
-function autoPause(): void {
-  consumeActions();       // descarta la marca de "alternar pausa" que dejo attachInput en el blur
-  spaceHeld = false;
-  game = setPaused(game, true);
-}
+// ---- Alarma y pausa (el cableado vive en game/pause.ts, probado sin WebGL) ----
+const alarm = createAlarm();
+const wiring = createPauseWiring({
+  get: () => game,
+  set: (g) => { game = g; },
+  alarm,
+  clearInput: () => { consumeActions(); spaceHeld = false; }, // descarta el "alternar pausa" que deja attachInput en el blur
+});
+const autoPause = wiring.autoPause;
 window.addEventListener('blur', autoPause);
 document.addEventListener('visibilitychange', () => { if (document.hidden) autoPause(); });
+// Cambiar el tamano de la ventana pausa (no acumula tiempo); se reanuda con P o Escape.
+window.addEventListener('resize', () => { resize(); autoPause(); });
 
-// ---- Superposiciones y alarma ----
-const alarm = createAlarm();
+// ---- Superposiciones ----
 let briefingShown = false;
 let endShown = false;
 
@@ -101,7 +106,7 @@ function showEnd(g: Game): void {
 let last = performance.now();
 function frame(now: number): void {
   requestAnimationFrame(frame);
-  const realDt = Math.min(Math.max((now - last) / 1000, 0), 0.1);
+  const realDt = Math.min(Math.max((now - last) / 1000, 0), MAX_REAL_DT_S);
   last = now;
 
   const controls = readControls(game.paused ? 0 : realDt);
@@ -124,7 +129,7 @@ function frame(now: number): void {
     }
     if (game.mission.result) showEnd(game);
     else {
-      if (isAlarmActive(game)) alarm.start(); else alarm.stop();
+      wiring.syncAlarm();
       if (game.mission.phase !== 'briefing') renderCockpit(game.world.flight);
       renderHud(game);
     }
@@ -146,7 +151,7 @@ if (debug) {
       return JSON.parse(JSON.stringify({
         phase: game.mission.phase, result: game.mission.result, time: game.world.time, paused: game.paused,
         timeScale: game.mission.timeScale, damage: game.mission.damage, bombsInTarget: game.mission.bombsInTarget,
-        stats: game.stats, cameraMode: gs?.cameraMode ?? null, alarm: isAlarmActive(game), webgl: renderer !== null,
+        stats: game.stats, cameraMode: gs?.cameraMode ?? null, alarm: alarm.isPlaying(), webgl: renderer !== null,
         flight: { x: f.position.x, y: f.position.y, z: f.position.z, speed: f.speed, heading: f.heading, fuelKg: f.fuelKg },
         ships: game.world.ships.map(s => ({ id: s.id, hp: s.hp })),
       }));

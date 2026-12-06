@@ -123,13 +123,26 @@ describe('humo e2e', () => {
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => (window as any).__game?.paused === true);
 
-    // cambiar el tamano de la ventana no acumula tiempo
-    const t4 = (await snap(page)).time;
+    // cambiar el tamano de la ventana MIENTRAS SE JUEGA pausa: el tiempo de simulacion deja de avanzar
+    await page.keyboard.press('Escape'); // reanuda
+    await page.waitForFunction(() => (window as any).__game?.paused === false);
+    const tPlay = (await snap(page)).time;
+    await page.waitForFunction((t: number) => (window as any).__game?.time > t, tPlay + 0.1, { timeout: 60_000 });
     await page.setViewportSize({ width: 900, height: 700 });
+    await page.waitForFunction(() => (window as any).__game?.paused === true, null, { timeout: 30_000 });
+    expect(await page.isVisible('#hud-pause')).toBe(true);
+    expect(await page.textContent('#hud-pause')).toMatch(/PAUSA/);
+    await sleep(300);
+    const t5 = (await snap(page)).time;
+    await sleep(1500);
+    expect((await snap(page)).time).toBe(t5);
+    await page.setViewportSize({ width: 1280, height: 720 }); // otro cambio estando en pausa: sigue en pausa, sin salto
     await sleep(500);
-    await page.setViewportSize({ width: 1280, height: 720 });
-    await sleep(500);
-    expect((await snap(page)).time).toBe(t4);
+    expect((await snap(page)).paused).toBe(true);
+    expect((await snap(page)).time).toBe(t5);
+    await page.keyboard.press('KeyP'); // se reanuda con P, sin salto de tiempo
+    await page.waitForFunction(() => (window as any).__game?.paused === false);
+    expect((await snap(page)).time - t5).toBeLessThan(2.5 * 20);
     expect(errors).toEqual([]);
     await ctx.close();
   });
@@ -149,6 +162,32 @@ describe('humo e2e', () => {
     await page.screenshot({ path: `${SHOTS}/03-vista-externa.png` });
     expect((await snap(page)).phase).not.toBe('fin');
     expect(errors).toEqual([]);
+    await ctx.close();
+  });
+
+  it('captura: buque a corta distancia', async () => {
+    const { ctx, page, errors } = await open('?debug&spawn=close');
+    await page.waitForFunction(() => (window as any).__game?.webgl === true, null, { timeout: 30_000 });
+    await page.waitForFunction(() => (window as any).__game?.time > 0.1, null, { timeout: 60_000 });
+    await page.keyboard.press('KeyP');
+    await page.waitForFunction(() => (window as any).__game?.paused === true);
+    await page.addStyleTag({ content: '#hud-pause{display:none !important}' });
+    await sleep(1500);
+    await page.screenshot({ path: `${SHOTS}/04-buque-cercano.png` });
+    expect(errors).toEqual([]);
+    await ctx.close();
+  });
+
+  it('capturas a ancho de telefono: la ayuda no tapa los instrumentos', async () => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 780 }, deviceScaleFactor: 1 });
+    const page = await ctx.newPage();
+    await page.goto(`${base}/?debug&spawn=ships`, { waitUntil: 'load' });
+    await page.waitForFunction(() => (window as any).__game?.time > 0.1, null, { timeout: 60_000 });
+    await page.keyboard.press('KeyP');
+    await page.addStyleTag({ content: '#hud-pause{display:none !important}' });
+    await sleep(800);
+    expect(await page.isVisible('#cockpit .help')).toBe(false);
+    await page.screenshot({ path: `${SHOTS}/05-cabina-telefono.png` });
     await ctx.close();
   });
 });

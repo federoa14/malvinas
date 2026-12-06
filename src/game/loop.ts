@@ -12,8 +12,8 @@ import { alarmActive, applyScrambleToMission, startAlistamiento, stepScramble, t
 import { heightAt, onRunway, RIO_GALLEGOS_RUNWAY } from '../world/terrain';
 
 /*
- * Bucle de juego puro (sin DOM ni Three). Todas las constantes de abajo son de JUEGO, provisionales:
- * no representan datos historicos.
+ * Bucle de juego puro (sin DOM ni Three). Los valores de juego (combustible inicial, salud de buques, frenado,
+ * ubicaciones, etc.) viven en data/scenario.json (verified:false); aqui solo hay mecanica.
  */
 
 /** Paso fijo de simulacion, s. */
@@ -22,20 +22,8 @@ export const FIXED_STEP_S = 1 / 60;
 export const MAX_REAL_DT_S = 0.1;
 /** Tope de pasos fijos por tick (0.1 s a x20 = 120 pasos); evita congelar el cuadro con aceleracion. */
 export const MAX_STEPS_PER_TICK = 120;
-/** Combustible inicial (fraccion de la capacidad): obliga a reabastecer en vuelo. */
-export const START_FUEL_FRACTION = 0.6;
-/** El reabastecimiento se da por completo al llegar a esta fraccion de la capacidad. */
-export const REFUEL_DONE_FRACTION = 0.95;
-/** Salud inicial de un buque y dano por bomba que detona sobre el. */
-export const SHIP_HP = 100;
-export const BOMB_SHIP_DAMAGE = 50;
-/** Frenado en tierra, m/s2: con acelerador cerrado (frenos) y rodadura normal. */
-export const GROUND_BRAKE_MS2 = 4;
-export const GROUND_ROLL_MS2 = 0.3;
 /** Altura de las ruedas sobre la pista, m: evita que el contacto se re-detecte en cada paso. */
 const WHEEL_HEIGHT_M = 0.05;
-/** Distancia de reabastecedor delante del aeropuerto, m. */
-const TANKER_AHEAD_M = 40000;
 
 export interface TickInput {
   controls: Controls;
@@ -47,8 +35,6 @@ export interface TickInput {
 }
 
 export interface GameStats { bombsDropped: number; detonations: number; duds: number; shipHits: number }
-
-interface Mount { shipId: string; dx: number; dy: number; dz: number }
 
 export interface Game {
   data: GameData;
@@ -62,8 +48,10 @@ export interface Game {
   accS: number;
   nextBombId: number;
   stats: GameStats;
-  /** Defensas montadas en buques: siguen al buque. */
-  mounts: Record<string, Mount>;
+  /** Defensas montadas en buques: siguen al buque y dejan de disparar si se hunde (id de defensa -> montaje). */
+  mounts: Record<string, { shipId: string; dx: number; dy: number; dz: number }>;
+  /** Acciones por flanco aun no consumidas por un paso fijo (un cuadro corto puede no correr ningun paso). */
+  pending: { release: boolean; confirm: boolean };
 }
 
 export const neutralInput = (): TickInput => ({
@@ -87,47 +75,30 @@ function runwayStart(): { position: Vec3; heading: number } {
 /** Estado inicial: jugador estacionado en la pista de Rio Gallegos, buques y defensas en San Carlos. */
 export function createGame(data: GameData): Game {
   const spec = data.aircraft.a4b;
+  const sc = data.scenario;
   const start = runwayStart();
   const flight = initialFlight(spec, {
-    speed: 0, heading: start.heading, position: start.position, fuelKg: spec.fuelCapacityKg * START_FUEL_FRACTION,
+    speed: 0, heading: start.heading, position: start.position, fuelKg: spec.fuelCapacityKg * sc.gameplay.startFuelFraction,
   });
 
-  // Buques del Estrecho (posiciones y rumbos ficticios; viran al llegar a tierra).
-  const ship = (id: string, x: number, z: number, vx: number, vz: number): ShipState => ({
-    id, kind: data.missionShips[id].kind, position: { x, y: 0, z }, velocity: { x: vx, y: 0, z: vz }, hp: SHIP_HP,
-  });
-  const ships = [
-    ship('ship_a', -3000, -2500, 0, 3),
-    ship('ship_b', -5500, 1500, 0, -2.5),
-    ship('ship_c', -2000, 3000, 0, 1.5),
-  ];
-
-  const def = (id: string, defenseId: string, x: number, y: number, z: number): DefenseState =>
-    ({ id, defenseId, position: { x, y, z }, hp: 1, cooldownS: 0 });
-  const defenses = [
-    def('sw_a', 'sea_wolf', -3000, 12, -2500),
-    def('sw_b', 'sea_wolf', -5500, 14, 1500),
-    def('gun_a', 'aa_gun', -3000, 10, -2500),
-    def('gun_c', 'aa_gun', -2000, 10, 3000),
-    def('rapier_1', 'rapier', 3200, 40, -1800),
-    def('blowpipe_1', 'blowpipe', 3000, 40, 2600),
-    def('harrier_1', 'sea_harrier_patrol', -9000, 2500, -1000),
-  ];
-  const mounts: Record<string, Mount> = {
-    sw_a: { shipId: 'ship_a', dx: 0, dy: 12, dz: 0 },
-    gun_a: { shipId: 'ship_a', dx: 0, dy: 10, dz: 20 },
-    sw_b: { shipId: 'ship_b', dx: 0, dy: 14, dz: 0 },
-    gun_c: { shipId: 'ship_c', dx: 0, dy: 10, dz: 0 },
-  };
+  const ships: ShipState[] = sc.ships.map(s => ({
+    id: s.id, kind: data.missionShips[s.id].kind, position: { x: s.x, y: 0, z: s.z },
+    velocity: { x: s.vx, y: 0, z: s.vz }, hp: sc.gameplay.shipHp,
+  }));
+  const defenses: DefenseState[] = sc.defenses.map(d => ({
+    id: d.id, defenseId: d.defenseId, position: { x: d.x, y: d.y, z: d.z }, hp: d.hp, cooldownS: 0,
+  }));
+  const mounts: Game['mounts'] = {};
+  for (const d of sc.defenses) if (d.mount) mounts[d.id] = { ...d.mount };
 
   // Reabastecedor sobre la derrota Rio Gallegos -> objetivo, delante del aeropuerto.
   const T = data.mission.target;
   const route = headingToward(start.position, T);
   const tanker: TankerState = {
     position: {
-      x: start.position.x + TANKER_AHEAD_M * Math.sin(route),
+      x: start.position.x + sc.tanker.aheadM * Math.sin(route),
       y: data.refuel.tankerAltitudeM,
-      z: start.position.z - TANKER_AHEAD_M * Math.cos(route),
+      z: start.position.z - sc.tanker.aheadM * Math.cos(route),
     },
     velocity: velocityFrom(route, data.refuel.tankerSpeedMs),
     fuelAvailableKg: spec.fuelCapacityKg,
@@ -144,6 +115,7 @@ export function createGame(data: GameData): Game {
     nextBombId: 1,
     stats: { bombsDropped: 0, detonations: 0, duds: 0, shipHits: 0 },
     mounts,
+    pending: { release: false, confirm: false },
   };
 }
 
@@ -159,10 +131,11 @@ export const isAlarmActive = (g: Game): boolean =>
 const isParked = (p: Phase): boolean => p === 'briefing' || p === 'alistamiento';
 
 /** Depuracion: salta a vuelo en el aire (sin briefing ni alistamiento). */
-export type Spot = 'approach' | 'strait' | 'ships';
+export type Spot = 'approach' | 'strait' | 'ships' | 'close';
 export function skipToFlight(g: Game, spot: Spot = 'approach'): Game {
   const spec = g.data.aircraft.a4b;
-  const at = spot === 'ships' ? { x: -5200, y: 90, z: -2500 }
+  const at = spot === 'close' ? { x: -3900, y: 60, z: -2500 }
+    : spot === 'ships' ? { x: -5200, y: 90, z: -2500 }
     : spot === 'strait' ? { x: -11000, y: 120, z: 0 } : { x: -60000, y: 1500, z: 0 };
   const flight: FlightState = {
     ...initialFlight(spec, { speed: 200, heading: Math.PI / 2, position: at, fuelKg: spec.fuelCapacityKg * 0.8 }),
@@ -171,8 +144,8 @@ export function skipToFlight(g: Game, spot: Spot = 'approach'): Game {
     ...g.mission, briefingDone: true, scrambleDone: true, airborne: true, refuelDone: true, phase: 'ingreso',
     timeScale: g.mission.spec.phases.find(p => p.id === 'ingreso')?.timeScale ?? 1,
   };
-  // 'ships' es una escena de captura: sin defensas, para que la imagen no dependa de que el avion sobreviva.
-  const defenses = spot === 'ships' ? [] : g.world.defenses;
+  // 'ships' y 'close' son escenas de captura: sin defensas, para que la imagen no dependa de que el avion sobreviva.
+  const defenses = spot === 'ships' || spot === 'close' ? [] : g.world.defenses;
   return { ...g, world: { ...g.world, flight, defenses }, mission };
 }
 
@@ -196,14 +169,14 @@ function moveShips(ships: ShipState[], h: number): ShipState[] {
 }
 
 /** Ground contact on the runway: keeps the aircraft on the surface (clamp, no bounce) and brakes it. */
-function groundContact(f: FlightState, c: Controls, h: number): FlightState {
+function groundContact(f: FlightState, c: Controls, h: number, gp: GameData['scenario']['gameplay']): FlightState {
   const p = f.position;
   if (!onRunway(p.x, p.z)) return f;
   const ground = heightAt(p.x, p.z);
   // En el aire (o despegando con gamma > 0), o impacto real: lo resuelve la mision.
   const onWheels = p.y <= ground + WHEEL_HEIGHT_M + 1e-6 && (f.gamma <= 1e-9 || p.y <= ground);
   if (!onWheels || checkImpact(f) !== 'none') return f;
-  const decel = (c.throttle <= 0.05 ? GROUND_BRAKE_MS2 : GROUND_ROLL_MS2) * h;
+  const decel = (c.throttle <= 0.05 ? gp.groundBrakeMs2 : gp.groundRollMs2) * h;
   return {
     ...f, position: { ...p, y: ground + WHEEL_HEIGHT_M }, gamma: Math.max(0, f.gamma), roll: 0,
     speed: Math.max(0, f.speed - decel), stalled: false,
@@ -211,7 +184,7 @@ function groundContact(f: FlightState, c: Controls, h: number): FlightState {
 }
 
 /** One fixed simulation step (h seconds). */
-function simStep(g: Game, input: TickInput, h: number, confirm: boolean): Game {
+function simStep(g: Game, input: TickInput, h: number, confirm: boolean, release: boolean): Game {
   let { world, mission, scramble, rngState, nextBombId, stats } = g;
   const time = world.time + h;
   const ships = moveShips(world.ships, h);
@@ -219,7 +192,9 @@ function simStep(g: Game, input: TickInput, h: number, confirm: boolean): Game {
   let defenses = world.defenses.map(d => {
     const m = g.mounts[d.id];
     const s = m && shipById.get(m.shipId);
-    return s ? { ...d, position: { x: s.position.x + m.dx, y: m.dy, z: s.position.z + m.dz } } : d;
+    if (!s) return d;
+    // montada en un buque hundido: queda fuera de combate
+    return { ...d, hp: s.hp <= 0 ? 0 : d.hp, position: { x: s.position.x + m.dx, y: m.dy, z: s.position.z + m.dz } };
   });
 
   if (isParked(mission.phase)) {
@@ -232,19 +207,19 @@ function simStep(g: Game, input: TickInput, h: number, confirm: boolean): Game {
   }
 
   const spec = g.data.aircraft.a4b;
-  let flight = groundContact(stepFlight(world.flight, input.controls, spec, h), input.controls, h);
+  let flight = groundContact(stepFlight(world.flight, input.controls, spec, h), input.controls, h, g.data.scenario.gameplay);
 
   // Reabastecedor: vuela recto; transfiere combustible solo en la fase de reabastecimiento.
   let tanker = world.tanker ? stepTanker(world.tanker, h) : null;
   if (tanker && mission.phase === 'reabastecimiento') {
     const r = stepRefuelWithTanker(flight, tanker, h, g.data.refuel, spec.fuelCapacityKg);
     flight = r.state; tanker = r.tanker;
-    if (r.connected && refuelComplete(flight, spec, REFUEL_DONE_FRACTION)) mission = { ...mission, refuelDone: true };
+    if (r.connected && refuelComplete(flight, spec, g.data.scenario.gameplay.refuelDoneFraction)) mission = { ...mission, refuelDone: true };
   }
 
   // Bombas: liberacion (flanco) e impactos con espoleta.
   let bombs: Bomb[] = world.bombs;
-  if (input.actions.release && mission.airborne) {
+  if (release && mission.airborne) {
     bombs = [...bombs, releaseBomb(flight, g.data.weapons.bomb_mk82, `bomb_${nextBombId++}`)];
     stats = { ...stats, bombsDropped: stats.bombsDropped + 1 };
   }
@@ -260,7 +235,7 @@ function simStep(g: Game, input: TickInput, h: number, confirm: boolean): Game {
     const hit = findShipHit(r.impact, shipsNow, weapon.blastRadiusM, g.data.shipClasses);
     if (hit) {
       stats = { ...stats, shipHits: stats.shipHits + 1 };
-      shipsNow = shipsNow.map(s => (s.id === hit.id ? { ...s, hp: Math.max(0, s.hp - BOMB_SHIP_DAMAGE) } : s));
+      shipsNow = shipsNow.map(s => (s.id === hit.id ? { ...s, hp: Math.max(0, s.hp - g.data.scenario.gameplay.bombShipDamage) } : s));
     }
   }
 
@@ -269,7 +244,7 @@ function simStep(g: Game, input: TickInput, h: number, confirm: boolean): Game {
   const dormant = (d: DefenseState) => g.data.defenses[d.defenseId]?.kind === 'fighter'
     && Math.hypot(d.position.x - flight.position.x, d.position.z - flight.position.z) > threatR;
   const active = defenses.filter(d => !dormant(d));
-  const dres = stepDefenses(active, flight, h, { rngState, time });
+  const dres = stepDefenses(active, flight, h, { rngState, time, specs: g.data.defenses });
   rngState = dres.rngState;
   const byId = new Map(dres.defenses.map(d => [d.id, d]));
   defenses = defenses.map(d => byId.get(d.id) ?? d);
@@ -283,26 +258,33 @@ function simStep(g: Game, input: TickInput, h: number, confirm: boolean): Game {
  * One game update from a real frame time. The real dt is clamped to MAX_REAL_DT_S and consumed in fixed
  * steps of FIXED_STEP_S / timeScale of real time each (the mission time scale is re-read every step, so
  * leaving an accelerated phase or meeting a threat stops the acceleration immediately), at most
- * MAX_STEPS_PER_TICK steps (the backlog beyond it is dropped). Pause action toggles; a paused game, or
+ * MAX_STEPS_PER_TICK steps (the backlog beyond it is dropped). Edge actions (release, confirm) are latched in game.pending until a step consumes them. Pause action toggles; a paused game, or
  * one that is over ('fin'), advances nothing.
  */
 export function tick(game: Game, input: TickInput, realDtS: number): Game {
   let g = game;
   if (input.actions.pause) g = { ...g, paused: !g.paused };
   if (g.paused || g.mission.phase === 'fin') return g;
+  // Edge actions are latched until a fixed step consumes them: a short frame may run no step at all.
+  g = {
+    ...g,
+    pending: {
+      release: g.pending.release || input.actions.release,
+      confirm: g.pending.confirm || (!!input.confirm && g.mission.phase === 'alistamiento'),
+    },
+  };
   const dt = Number.isFinite(realDtS) ? Math.min(Math.max(realDtS, 0), MAX_REAL_DT_S) : 0;
   if (dt <= 0) return g;
 
   let acc = g.accS + dt;
-  let confirm = !!input.confirm;
   let steps = 0;
   while (steps < MAX_STEPS_PER_TICK && g.mission.phase !== 'fin') {
     const cost = FIXED_STEP_S / Math.max(1, g.mission.timeScale);
     if (acc + 1e-12 < cost) break;
     acc -= cost;
-    // one-shot edge actions apply to the first step only
-    g = simStep(g, steps === 0 ? input : { ...input, actions: { ...input.actions, release: false } }, FIXED_STEP_S, confirm);
-    confirm = false;
+    const { release, confirm } = g.pending;
+    g = simStep(g, input, FIXED_STEP_S, confirm, release);
+    g = { ...g, pending: { release: false, confirm: false } };
     steps++;
   }
   if (steps >= MAX_STEPS_PER_TICK) acc = 0;

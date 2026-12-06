@@ -82,6 +82,11 @@ export interface MissionSpec {
   threatRadiusM: number;
   /** Accumulated damage to the player at or above this value is lethal. */
   lethalDamage: number;
+  /**
+   * Return-leg acceleration is cancelled within this distance of the Rio Gallegos runway (final approach).
+   * PLACEHOLDER (verified:false).
+   */
+  slowdownRadiusM: number;
   verified: boolean;
 }
 
@@ -146,7 +151,30 @@ export interface ScrambleSpec {
   verified: boolean;
 }
 
+/** Game-balance and placement values of the composite mission. ALL PLACEHOLDERS (verified:false). */
+export interface ScenarioSpec {
+  id: string;
+  name: string;
+  verified: boolean;
+  gameplay: {
+    startFuelFraction: number;
+    refuelDoneFraction: number;
+    shipHp: number;
+    bombShipDamage: number;
+    groundBrakeMs2: number;
+    groundRollMs2: number;
+  };
+  tanker: { aheadM: number };
+  ships: { id: string; x: number; z: number; vx: number; vz: number }[];
+  defenses: {
+    id: string; defenseId: string; x: number; y: number; z: number; hp: number;
+    /** Ship-mounted: follows the ship (offset in metres); stops firing when the ship is sunk (hp 0). */
+    mount?: { shipId: string; dx: number; dy: number; dz: number };
+  }[];
+}
+
 export interface GameData {
+  scenario: ScenarioSpec;
   scramble: ScrambleSpec;
   refuel: RefuelSpec;
   shipClasses: Record<string, ShipClassSpec>;
@@ -239,7 +267,8 @@ export function validateGameData(raw: unknown): GameData {
       }
     }
   }
-  checkEntry('mission', raw.mission, ['threatRadiusM', 'lethalDamage'], ['id', 'name']);
+  checkEntry('mission', raw.mission, ['threatRadiusM', 'lethalDamage', 'slowdownRadiusM'], ['id', 'name']);
+  if (!((raw.mission as Rec).slowdownRadiusM as number > 0)) throw new DataError('mission: slowdownRadiusM debe ser > 0');
   const mi = raw.mission as Rec;
   for (const [k, nums] of Object.entries({
     target: ['x', 'z', 'areaRadiusM', 'ingresoRadiusM', 'egresoRadiusM'],
@@ -293,5 +322,55 @@ export function validateGameData(raw: unknown): GameData {
     }
     if (typeof st.alarm !== 'boolean') throw new DataError(`scramble.steps[${i}]: 'alarm' debe ser booleano`);
   });
+  validateScenario(raw);
   return raw as unknown as GameData;
+}
+
+function validateScenario(raw: Rec): void {
+  checkEntry('scenario', raw.scenario, [], ['id', 'name']);
+  const sc = raw.scenario as Rec;
+  const num = (where: string, o: unknown, keys: string[]) => {
+    if (!isRec(o)) throw new DataError(`${where}: se esperaba un objeto`);
+    for (const k of keys) {
+      if (typeof o[k] !== 'number' || !Number.isFinite(o[k])) throw new DataError(`${where}: campo '${k}' debe ser numérico`);
+    }
+    return o;
+  };
+  const gp = num('scenario.gameplay', sc.gameplay,
+    ['startFuelFraction', 'refuelDoneFraction', 'shipHp', 'bombShipDamage', 'groundBrakeMs2', 'groundRollMs2']) as
+    ScenarioSpec['gameplay'];
+  if (!(gp.startFuelFraction > 0 && gp.startFuelFraction <= 1 && gp.refuelDoneFraction > 0 && gp.refuelDoneFraction <= 1 &&
+    gp.shipHp > 0 && gp.bombShipDamage > 0 && gp.groundBrakeMs2 >= 0 && gp.groundRollMs2 >= 0)) {
+    throw new DataError('scenario.gameplay: fracciones en (0,1], shipHp y bombShipDamage > 0, frenado >= 0');
+  }
+  const tk = num('scenario.tanker', sc.tanker, ['aheadM']);
+  if (!((tk.aheadM as number) >= 0)) throw new DataError('scenario.tanker: aheadM debe ser >= 0');
+  const missionShips = raw.missionShips as Rec;
+  const defenses = raw.defenses as Rec;
+  if (!Array.isArray(sc.ships) || sc.ships.length === 0) throw new DataError('scenario.ships: se esperaba una lista no vacía');
+  const shipIds = new Set<string>();
+  sc.ships.forEach((s, i) => {
+    num(`scenario.ships[${i}]`, s, ['x', 'z', 'vx', 'vz']);
+    const id = (s as Rec).id;
+    if (typeof id !== 'string' || !(id in missionShips)) throw new DataError(`scenario.ships[${i}]: id desconocido en missionShips`);
+    if (shipIds.has(id)) throw new DataError(`scenario.ships[${i}]: id duplicado '${id}'`);
+    shipIds.add(id);
+  });
+  if (!Array.isArray(sc.defenses)) throw new DataError('scenario.defenses: se esperaba una lista');
+  const defIds = new Set<string>();
+  sc.defenses.forEach((d, i) => {
+    const o = num(`scenario.defenses[${i}]`, d, ['x', 'y', 'z', 'hp']);
+    if (typeof o.id !== 'string' || defIds.has(o.id)) throw new DataError(`scenario.defenses[${i}]: id ausente o duplicado`);
+    defIds.add(o.id);
+    if (typeof o.defenseId !== 'string' || !(o.defenseId in defenses)) {
+      throw new DataError(`scenario.defenses[${i}]: defenseId desconocido`);
+    }
+    if (!((o.hp as number) > 0)) throw new DataError(`scenario.defenses[${i}]: hp debe ser > 0`);
+    if (o.mount !== undefined) {
+      const m = num(`scenario.defenses[${i}].mount`, o.mount, ['dx', 'dy', 'dz']);
+      if (typeof m.shipId !== 'string' || !shipIds.has(m.shipId)) {
+        throw new DataError(`scenario.defenses[${i}].mount: shipId desconocido en scenario.ships`);
+      }
+    }
+  });
 }

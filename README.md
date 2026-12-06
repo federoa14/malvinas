@@ -23,19 +23,28 @@ npm run e2e       # humo en Chromium real (requiere playwright instalado en el e
 
 `npm run e2e` construye el juego, lo sirve con `vite preview` y lo prueba con Chromium (WebGL por software); guarda
 capturas en `docs/screenshots/`. Con `?debug` en la URL se expone `window.__game` (instantánea de solo lectura) y
-`?debug&spawn=approach|strait|ships` salta a vuelo; sin `?debug` no se expone nada.
+`?debug&spawn=approach|strait|ships|close` salta a vuelo; sin `?debug` no se expone nada.
 
 ## Controles
 
 W/S cabeceo · A/D alabeo · Q/E guinada · Shift/Ctrl motor · Espacio soltar bomba · C cambiar cámara · P pausa.
-Escape también pausa y reanuda; al perder el foco de la ventana o ocultar la pestaña el juego se pausa (y solo se
-reanuda con P o Escape). En el alistamiento: Enter para confirmar y Espacio mantenido donde se indique. Hay soporte
+Escape también pausa y reanuda. Al perder el foco de la ventana, ocultar la pestaña o **cambiar el tamaño de la
+ventana** el juego se pausa (la alarma se silencia de inmediato), aparece el aviso "PAUSA — pulse P para continuar" y
+solo se reanuda con P o Escape, sin saltos de tiempo. En el alistamiento: Enter para confirmar y Espacio mantenido donde se indique. Hay soporte
 opcional de joystick (Gamepad API).
+
+## Aceleración del tiempo
+
+El tiempo se acelera (x20, datos en `data/mission.json`) solo en los tramos de tránsito: ingreso, y el regreso
+(egreso y aterrizaje) lejos del objetivo y a más de `slowdownRadiusM` (30 km) de la pista. Vuelve a x1 cerca del
+objetivo, cerca de cualquier defensa viva (radio de amenaza) y en la final de aterrizaje. Se simula siempre con pasos
+fijos de 1/60 s y un tope de pasos por cuadro.
 
 ## Datos provisionales
 
 **Todos los datos históricos y técnicos son provisionales** y están marcados `verified: false` en `data/*.json`
-(avión, armas, defensas, pista, procedimiento de salida, reabastecimiento, buques). Los buques son "Buque A/B/C
+(avión, armas, defensas, pista, procedimiento de salida, reabastecimiento, buques y `data/scenario.json`: combustible
+inicial, salud de buques, frenado, ubicación de buques, defensas y reabastecedor). Los buques son "Buque A/B/C
 (ficticios)" de clases genéricas, los pilotos y la escuadrilla son ficticios y el terreno es una aproximación gruesa
 de la geografía. Nada de esto debe leerse como un hecho histórico.
 
@@ -45,4 +54,4 @@ de la geografía. Nada de esto debe leerse como un hecho histórico.
   escuadrilla real, secuencia de alistamiento, puntos y alturas de reabastecimiento, armamento y defensas.
 - Datos reales de elevación (DEM) en lugar del terreno aproximado.
 - Arte 3D: modelos de avión y buques hechos por un artista (hoy se construyen por código).
-- Balance de dificultad y modelo de vuelo; el tramo de regreso (hoy a tiempo real) y el reabastecimiento necesitan ajuste.
+- Balance de dificultad y modelo de vuelo; el reabastecimiento en vuelo y la letalidad de las defensas necesitan ajuste.

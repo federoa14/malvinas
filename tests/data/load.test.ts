@@ -92,4 +92,49 @@ describe('scramble (alistamiento)', () => {
       expect(() => validateGameData({ ...data, scramble: { ...data.scramble, steps } })).toThrow(DataError);
     }
   });
+
+  describe('scenario (valores de juego provisionales)', () => {
+    const d = loadGameData();
+    const bad = (scenario: unknown) => expect(() => validateGameData({ ...d, scenario })).toThrow(DataError);
+    const sc = d.scenario;
+
+    it('esta marcado verified:false y carga', () => {
+      expect(sc.verified).toBe(false);
+      expect(sc.ships.length).toBeGreaterThan(0);
+    });
+    it('rechaza escenario sin verified, sin gameplay o con fracciones fuera de rango', () => {
+      const { verified: _v, ...sin } = sc;
+      void _v;
+      bad(sin);
+      bad({ ...sc, gameplay: undefined });
+      bad({ ...sc, gameplay: { ...sc.gameplay, startFuelFraction: 1.5 } });
+      bad({ ...sc, gameplay: { ...sc.gameplay, refuelDoneFraction: 0 } });
+      bad({ ...sc, gameplay: { ...sc.gameplay, shipHp: 0 } });
+      bad({ ...sc, gameplay: { ...sc.gameplay, bombShipDamage: -1 } });
+      bad({ ...sc, gameplay: { ...sc.gameplay, groundBrakeMs2: 'x' } });
+      bad({ ...sc, tanker: { aheadM: -5 } });
+    });
+    it('rechaza buques desconocidos, duplicados o sin posicion', () => {
+      bad({ ...sc, ships: [] });
+      bad({ ...sc, ships: [{ id: 'nope', x: 0, z: 0, vx: 0, vz: 0 }] });
+      bad({ ...sc, ships: [sc.ships[0], sc.ships[0]] });
+      bad({ ...sc, ships: [{ ...sc.ships[0], x: undefined }] });
+    });
+    it('rechaza defensas con tipo desconocido, id duplicado, hp <= 0 o montaje sobre buque inexistente', () => {
+      const dd = sc.defenses[0];
+      bad({ ...sc, defenses: [{ ...dd, defenseId: 'nope' }] });
+      bad({ ...sc, defenses: [dd, dd] });
+      bad({ ...sc, defenses: [{ ...dd, hp: 0 }] });
+      bad({ ...sc, defenses: [{ ...dd, mount: { shipId: 'nope', dx: 0, dy: 0, dz: 0 } }] });
+      bad({ ...sc, defenses: [{ ...dd, mount: { shipId: sc.ships[0].id, dx: 0 } }] });
+    });
+  });
+
+  it('mission.slowdownRadiusM es obligatorio y positivo', () => {
+    const d = loadGameData();
+    const { slowdownRadiusM: _s, ...sin } = d.mission;
+    void _s;
+    expect(() => validateGameData({ ...d, mission: sin })).toThrow(DataError);
+    expect(() => validateGameData({ ...d, mission: { ...d.mission, slowdownRadiusM: 0 } })).toThrow(DataError);
+  });
 });

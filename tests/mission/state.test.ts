@@ -220,15 +220,42 @@ describe('mission state machine', () => {
     expect(outcome(advance(at('ataque'), other))).toBeNull();
   });
 
-  it('timeScale exacto por fase desde los datos (>1 solo en despegue-transito: ingreso)', () => {
+  it('timeScale exacto por fase desde los datos (x20 en ingreso, egreso y aterrizaje; 1 en el resto)', () => {
     const scale = (p: Phase) => data.mission.phases.find(x => x.id === p)!.timeScale;
-    for (const p of ['briefing', 'alistamiento', 'despegue', 'reabastecimiento', 'ataque', 'egreso', 'aterrizaje'] as Phase[]) {
+    for (const p of ['briefing', 'alistamiento', 'despegue', 'reabastecimiento', 'ataque'] as Phase[]) {
       expect(scale(p)).toBe(1);
     }
-    expect(scale('ingreso')).toBe(20);
+    for (const p of ['ingreso', 'egreso', 'aterrizaje'] as Phase[]) expect(scale(p)).toBe(20);
     expect(advance(at('reabastecimiento', { airborne: true }), cruise(-300000, 0)).timeScale).toBe(1);
     expect(advance(at('ingreso', { airborne: true }), cruise(-300000, 0)).timeScale).toBe(20);
     expect(advance(at('ataque', { airborne: true }), cruise(T.x, T.z)).timeScale).toBe(1);
-    expect(advance(at('egreso', { airborne: true, bombsInTarget: 1 }), cruise(T.x + 30000, T.z)).timeScale).toBe(1);
+  });
+
+  it('regreso: x20 solo lejos del objetivo, de amenazas y de la pista; 1 cerca de ellos y en la final', () => {
+    const R2 = data.mission.slowdownRadiusM;
+    const E = T.egresoRadiusM;
+    const dead = (x: number, z: number) => ({ id: 'd', defenseId: 'aa_gun', position: { x, y: 10, z }, hp: 0, cooldownS: 0 });
+    const live = (x: number, z: number) => ({ ...dead(x, z), hp: 1 });
+    const ret = (x: number, z: number, defenses: WorldState['defenses'] = []) =>
+      world({ x, y: 4000, z }, { defenses });
+    const land = (w: WorldState) => advance(at('aterrizaje', { airborne: true, bombsInTarget: 1 }), w).timeScale;
+    // transito lejano (a mitad de camino): acelerado
+    expect(land(ret(-300000, 0))).toBe(20);
+    // cerca del objetivo (dentro del radio de egreso): 1
+    expect(land(ret(T.x + E - 1000, T.z))).toBe(1);
+    // cerca de la pista (final): 1, justo fuera del radio de frenado: 20
+    expect(land(ret(R.x + R2 - 500, R.z))).toBe(1);
+    expect(land(ret(R.x + R2 + 500, R.z))).toBe(20);
+    // cualquier amenaza viva cercana: 1; una destruida no cuenta
+    expect(land(ret(-300000, 0, [live(-300000 + 1000, 0)]))).toBe(1);
+    expect(land(ret(-300000, 0, [dead(-300000 + 1000, 0)]))).toBe(20);
+    // egreso: dentro del radio de egreso, 1 (aunque no haya amenazas)
+    const eg = (w: WorldState) => advance(at('egreso', { airborne: true, bombsInTarget: 1 }), w);
+    expect(eg(ret(T.x + 30000, T.z)).timeScale).toBe(1);
+    expect(eg(ret(T.x + 30000, T.z, [live(T.x + 31000, T.z)])).timeScale).toBe(1);
+    // al salir del radio de egreso pasa a aterrizaje y, lejos de todo, ya acelera
+    const out = eg(ret(T.x + E + 1000, T.z));
+    expect(out.phase).toBe('aterrizaje');
+    expect(out.timeScale).toBe(20);
   });
 });

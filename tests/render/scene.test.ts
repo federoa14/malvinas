@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
 import {
   createGameScene, buildTerrainGeometry, buildSkyDome, lodSegments,
-  FOG_FAR_M, TERRAIN_EXTENT_M,
+  FOG_FAR_M, TERRAIN_EXTENT_M, MARKER_MIN_DIST_M,
 } from '../../src/render/scene';
 import { initialFlight } from '../../src/sim/flight';
 import { loadGameData } from '../../src/data/load';
@@ -109,6 +109,22 @@ describe('cielo y terreno', () => {
     expect(FOG_FAR_M).toBeLessThanOrEqual(TERRAIN_EXTENT_M);
     const gs = createGameScene();
     expect((gs.scene.fog as THREE.Fog).far).toBeLessThanOrEqual(TERRAIN_EXTENT_M);
+    gs.dispose();
+  });
+
+  it('los buques lejanos llevan un marcador de tamano fijo en pantalla; cerca se oculta; un buque hundido lo pierde', () => {
+    const gs = createGameScene();
+    const ship = (z: number, hp = 100) => ({ id: 'm1', kind: 'frigate' as const, position: { x: 0, y: 0, z }, velocity: { x: 0, y: 0, z: 0 }, hp });
+    const flightAt = world().flight;
+    gs.update(world({ flight: { ...flightAt, position: { x: 0, y: 100, z: 0 } }, ships: [ship(-(MARKER_MIN_DIST_M + 3000))] }));
+    const mk = gs.scene.getObjectByName('marker_m1') as THREE.Sprite;
+    expect(mk).toBeTruthy();
+    expect(mk.visible).toBe(true);
+    expect((mk.material as THREE.SpriteMaterial).sizeAttenuation).toBe(false);
+    gs.update(world({ flight: { ...flightAt, position: { x: 0, y: 100, z: 0 } }, ships: [ship(-800)] }));
+    expect(gs.scene.getObjectByName('marker_m1')!.visible).toBe(false);
+    gs.update(world({ flight: { ...flightAt, position: { x: 0, y: 100, z: 0 } }, ships: [ship(-8000, 0)] }));
+    expect(gs.scene.getObjectByName('marker_m1')).toBeUndefined();
     gs.dispose();
   });
 });

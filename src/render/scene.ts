@@ -12,6 +12,8 @@ const SEA_SIZE = 120000;
 const SKIRT_M = 80;       // skirt depth hiding LOD cracks between chunks
 const SKY_RADIUS = 40000;
 export const SEABED_Y = -8;
+/** Ship markers appear beyond this camera distance, m. */
+export const MARKER_MIN_DIST_M = 2500;
 /** Guaranteed terrain extent around the player (worst case: player on a chunk edge). */
 export const TERRAIN_EXTENT_M = RINGS * CHUNK;
 /** Fog is fully opaque before the terrain edge, so the edge is never visible. */
@@ -133,7 +135,16 @@ export function createGameScene(): {
   // Sea with animated waves (vertex displacement, centred on the player).
   const seaGeo = new THREE.PlaneGeometry(SEA_SIZE, SEA_SIZE, 120, 120);
   seaGeo.rotateX(-Math.PI / 2);
-  const sea = new THREE.Mesh(seaGeo, new THREE.MeshStandardMaterial({ color: 0x1d3f55, roughness: 0.35, metalness: 0.2, flatShading: true }));
+  const seaMat = new THREE.MeshStandardMaterial({ color: 0x2e7389, roughness: 0.28, metalness: 0.1, flatShading: true });
+  // Fresnel: at grazing angles the sea reflects the pale horizon sky, so it no longer reads as a flat dark plane.
+  seaMat.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <opaque_fragment>',
+      `float seaFres = pow(1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0), 3.0);
+       outgoingLight = mix(outgoingLight, vec3(0.62, 0.75, 0.84), clamp(seaFres * 0.75, 0.0, 0.75));
+       #include <opaque_fragment>`);
+  };
+  const sea = new THREE.Mesh(seaGeo, seaMat);
   sea.name = 'sea';
   sea.position.y = -0.3;
   scene.add(sea);
@@ -148,6 +159,10 @@ export function createGameScene(): {
   scene.add(aircraft);
 
   const shipMeshes = new Map<string, THREE.Group>();
+  // Distant markers: a ship is ~120 m long, a few pixels beyond a couple of km (and inside fog); a fixed-size
+  // screen-space sprite keeps it findable. Hidden when close, where the model itself is visible.
+  const markers = new Map<string, THREE.Sprite>();
+  const markerMat = new THREE.SpriteMaterial({ color: 0xf2efe2, sizeAttenuation: false, fog: false, depthTest: false, transparent: true, opacity: 0.9 });
   const bombMeshes = new Map<string, THREE.Mesh>();
   const bombGeo = new THREE.CapsuleGeometry(0.2, 0.9, 3, 8);
   const bombMat = new THREE.MeshStandardMaterial({ color: 0x8a7c58, roughness: 0.8 });
@@ -237,6 +252,16 @@ export function createGameScene(): {
     camera.position.copy(pose.position);
     camera.quaternion.copy(pose.quaternion);
     sky.position.copy(camera.position);
+
+    const live = new Set(state.ships.filter((s) => s.hp > 0).map((s) => s.id));
+    for (const s of state.ships) {
+      if (!live.has(s.id)) continue;
+      let mk = markers.get(s.id);
+      if (!mk) { mk = new THREE.Sprite(markerMat); mk.scale.set(0.012, 0.012, 1); mk.name = `marker_${s.id}`; markers.set(s.id, mk); scene.add(mk); }
+      mk.position.set(s.position.x, 25, s.position.z);
+      mk.visible = camera.position.distanceTo(mk.position) > MARKER_MIN_DIST_M;
+    }
+    for (const [id, mk] of markers) if (!live.has(id)) { scene.remove(mk); markers.delete(id); }
   }
 
   return {
@@ -250,7 +275,7 @@ export function createGameScene(): {
       terrainMat.dispose();
       seaGeo.dispose(); (sea.material as THREE.Material).dispose();
       sky.geometry.dispose(); (sky.material as THREE.Material).dispose();
-      bombGeo.dispose(); bombMat.dispose();
+      bombGeo.dispose(); bombMat.dispose(); markerMat.dispose(); markers.clear();
       for (const o of [aircraft, tankerMesh, ...shipMeshes.values()]) if (o) disposeObject(o);
       shipMeshes.clear(); bombMeshes.clear(); tankerMesh = null;
     },
