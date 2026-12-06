@@ -172,6 +172,12 @@ export function validateGameData(raw: unknown): GameData {
     throw new DataError('refuel: se requiere rangeM > 0, maxRelativeSpeedMs >= 0 y transferRateKgPerS > 0');
   }
   checkRecord('weapons', raw.weapons, ['massKg', 'armingTimeS', 'blastRadiusM'], []);
+  for (const [key, e] of Object.entries(raw.weapons as Rec)) {
+    const w = e as Rec as unknown as WeaponSpec;
+    if (!(w.massKg > 0 && w.armingTimeS >= 0 && w.blastRadiusM > 0)) {
+      throw new DataError(`weapons.${key}: se requiere massKg > 0, armingTimeS >= 0 y blastRadiusM > 0`);
+    }
+  }
   checkRecord('defenses', raw.defenses, ['rangeM'], ['kind']);
   checkRecord('airfields', raw.airfields,
     ['x', 'z', 'headingDeg', 'lengthM', 'widthM', 'elevationM'], []);
