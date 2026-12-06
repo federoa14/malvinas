@@ -34,6 +34,18 @@ export interface DefenseSpec {
   name: string;
   kind: 'aaGun' | 'shipSam' | 'landSam' | 'manpads' | 'fighter';
   rangeM: number;
+  /** Seconds between shots/launches. PLACEHOLDER (verified:false). */
+  cooldownS: number;
+  /** Base hit probability per shot in [0,1] at point-blank, before range/altitude/speed factors. PLACEHOLDER. */
+  hitProbability: number;
+  /** Damage per hit on the player's abstract scale (mission lethalDamage = total to destroy). PLACEHOLDER. */
+  damage: number;
+  /** Ceiling (m, world y) above which the defense cannot engage. PLACEHOLDER. */
+  maxAltitudeM: number;
+  /** Missiles: probability divided by (1 + speed/speedRefMs); 0 disables the factor. PLACEHOLDER. */
+  speedRefMs: number;
+  /** Fighter only: pursuit speed in m/s; 0 = static emplacement. PLACEHOLDER. */
+  pursuitSpeedMs: number;
   verified: boolean;
 }
 
@@ -178,7 +190,19 @@ export function validateGameData(raw: unknown): GameData {
       throw new DataError(`weapons.${key}: se requiere massKg > 0, armingTimeS >= 0 y blastRadiusM > 0`);
     }
   }
-  checkRecord('defenses', raw.defenses, ['rangeM'], ['kind']);
+  checkRecord('defenses', raw.defenses,
+    ['rangeM', 'cooldownS', 'hitProbability', 'damage', 'maxAltitudeM', 'speedRefMs', 'pursuitSpeedMs'], ['kind']);
+  for (const [key, e] of Object.entries(raw.defenses as Rec)) {
+    const f = e as Rec as unknown as DefenseSpec;
+    if (!['aaGun', 'shipSam', 'landSam', 'manpads', 'fighter'].includes(f.kind)) {
+      throw new DataError(`defenses.${key}: 'kind' desconocido`);
+    }
+    if (!(f.rangeM > 0 && f.cooldownS > 0 && f.damage > 0 && f.maxAltitudeM > 0 &&
+      f.hitProbability >= 0 && f.hitProbability <= 1 && f.speedRefMs >= 0 && f.pursuitSpeedMs >= 0)) {
+      throw new DataError(`defenses.${key}: se requiere rangeM, cooldownS, damage, maxAltitudeM > 0, ` +
+        '0 <= hitProbability <= 1, speedRefMs >= 0 y pursuitSpeedMs >= 0');
+    }
+  }
   checkRecord('airfields', raw.airfields,
     ['x', 'z', 'headingDeg', 'lengthM', 'widthM', 'elevationM'], []);
   checkRecord('shipClasses', raw.shipClasses,

@@ -1,7 +1,67 @@
 {
-  "aa_gun": { "id": "aa_gun", "name": "Cañón antiaéreo", "kind": "aaGun", "rangeM": 3000, "verified": false },
-  "sea_wolf": { "id": "sea_wolf", "name": "Sea Wolf", "kind": "shipSam", "rangeM": 5000, "verified": false },
-  "rapier": { "id": "rapier", "name": "Rapier", "kind": "landSam", "rangeM": 6000, "verified": false },
-  "blowpipe": { "id": "blowpipe", "name": "Blowpipe", "kind": "manpads", "rangeM": 3500, "verified": false },
-  "sea_harrier_patrol": { "id": "sea_harrier_patrol", "name": "Patrulla Sea Harrier", "kind": "fighter", "rangeM": 20000, "verified": false }
+  "aa_gun": {
+    "id": "aa_gun",
+    "name": "Cañón antiaéreo",
+    "kind": "aaGun",
+    "rangeM": 3000,
+    "cooldownS": 0.2,
+    "hitProbability": 0.08,
+    "damage": 0.1,
+    "maxAltitudeM": 1500,
+    "speedRefMs": 0,
+    "pursuitSpeedMs": 0,
+    "verified": false
+  },
+  "sea_wolf": {
+    "id": "sea_wolf",
+    "name": "Sea Wolf",
+    "kind": "shipSam",
+    "rangeM": 5000,
+    "cooldownS": 6,
+    "hitProbability": 0.7,
+    "damage": 0.7,
+    "maxAltitudeM": 3000,
+    "speedRefMs": 600,
+    "pursuitSpeedMs": 0,
+    "verified": false
+  },
+  "rapier": {
+    "id": "rapier",
+    "name": "Rapier",
+    "kind": "landSam",
+    "rangeM": 6000,
+    "cooldownS": 5,
+    "hitProbability": 0.6,
+    "damage": 0.6,
+    "maxAltitudeM": 3000,
+    "speedRefMs": 500,
+    "pursuitSpeedMs": 0,
+    "verified": false
+  },
+  "blowpipe": {
+    "id": "blowpipe",
+    "name": "Blowpipe",
+    "kind": "manpads",
+    "rangeM": 3500,
+    "cooldownS": 8,
+    "hitProbability": 0.45,
+    "damage": 0.5,
+    "maxAltitudeM": 2500,
+    "speedRefMs": 400,
+    "pursuitSpeedMs": 0,
+    "verified": false
+  },
+  "sea_harrier_patrol": {
+    "id": "sea_harrier_patrol",
+    "name": "Patrulla Sea Harrier",
+    "kind": "fighter",
+    "rangeM": 20000,
+    "cooldownS": 4,
+    "hitProbability": 0.5,
+    "damage": 0.5,
+    "maxAltitudeM": 15000,
+    "speedRefMs": 0,
+    "pursuitSpeedMs": 220,
+    "verified": false
+  }
 }
