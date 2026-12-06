@@ -26,6 +26,8 @@ export interface MissionState {
   seenBombIds: string[];
   /** Bombs released inside the target area. */
   bombsInTarget: number;
+  /** Player damage accumulated over all frames (world.hits are per-frame). */
+  damage: number;
   /** Time multiplier for the game loop (from per-phase data; 1 near threats). */
   timeScale: number;
   result: Outcome | null;
@@ -34,7 +36,7 @@ export interface MissionState {
 export function newMission(spec: MissionSpec): MissionState {
   return {
     spec, phase: 'briefing', briefingDone: false, scrambleDone: false, refuelDone: false,
-    airborne: false, seenBombIds: [], bombsInTarget: 0, timeScale: phaseScale(spec, 'briefing'),
+    airborne: false, seenBombIds: [], bombsInTarget: 0, damage: 0, timeScale: phaseScale(spec, 'briefing'),
     result: null,
   };
 }
@@ -81,14 +83,16 @@ export function advance(m: MissionState, w: WorldState): MissionState {
   }
   m = { ...m, seenBombIds: [...seen], bombsInTarget: bombs };
 
-  if (m.phase === 'briefing') return m.briefingDone ? withPhase(m, w, 'alistamiento') : withPhase(m, w, m.phase);
-  if (m.phase === 'alistamiento') return m.scrambleDone ? withPhase(m, w, 'despegue') : withPhase(m, w, m.phase);
+  if (m.phase === 'briefing') return withPhase(m, w, m.briefingDone ? 'alistamiento' : m.phase);
+  if (m.phase === 'alistamiento') return withPhase(m, w, m.scrambleDone ? 'despegue' : m.phase);
 
   // Flight phases: fatal conditions first.
-  const damage = (w.hits ?? []).filter(h => h.targetId === PLAYER_ID).reduce((s, h) => s + h.damage, 0);
-  if (checkImpact(w.flight) !== 'none' || damage >= spec.lethalDamage) return finish(m, 'derribado');
+  const frameDamage = (w.hits ?? []).filter(h => h.targetId === PLAYER_ID).reduce((s, h) => s + h.damage, 0);
+  m = { ...m, damage: m.damage + frameDamage };
+  if (checkImpact(w.flight) !== 'none' || m.damage >= spec.lethalDamage) return finish(m, 'derribado');
   const safe = landed(m, w);
-  if (w.flight.fuelKg <= 0 && !safe) return finish(m, 'fracaso');
+  // Flame-out only fails the mission away from the runway; on it, the rollout finishes.
+  if (w.flight.fuelKg <= 0 && !onRunway(x, z)) return finish(m, 'fracaso');
   if (m.airborne && safe && m.phase !== 'aterrizaje') {
     // back on the ground before the landing phase: mission abandoned
     return finish(m, m.bombsInTarget > 0 ? 'exito' : 'fracaso');
@@ -121,5 +125,5 @@ export function advance(m: MissionState, w: WorldState): MissionState {
       if (safe) return finish(m, m.bombsInTarget > 0 ? 'exito' : 'fracaso');
       break;
   }
-  return withPhase(m, w, phase === m.phase ? m.phase : phase);
+  return withPhase(m, w, phase);
 }

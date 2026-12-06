@@ -48,4 +48,19 @@ describe('loadGameData', () => {
     expect(() => validateGameData({ ...data, mission: { ...data.mission, phases: ph } })).toThrow(DataError);
     expect(data.mission.verified).toBe(false);
   });
+
+  it('test_endurece_esquema_de_mision', () => {
+    const d = loadGameData();
+    const bad = (mission: unknown) => expect(() => validateGameData({ ...d, mission })).toThrow(DataError);
+    const ph = (i: number, patch: object) => d.mission.phases.map((p, j) => (j === i ? { ...p, ...patch } : p));
+    bad({ ...d.mission, phases: ph(0, { timeScale: Infinity }) });
+    bad({ ...d.mission, phases: ph(0, { timeScale: NaN }) });
+    bad({ ...d.mission, phases: ph(0, { id: 'volando' }) });
+    const t = d.mission.target;
+    bad({ ...d.mission, target: { ...t, areaRadiusM: 0 } });
+    bad({ ...d.mission, target: { ...t, areaRadiusM: -5 } });
+    bad({ ...d.mission, target: { ...t, areaRadiusM: t.ingresoRadiusM } });
+    bad({ ...d.mission, target: { ...t, ingresoRadiusM: t.egresoRadiusM + 1 } });
+    expect(() => validateGameData(d)).not.toThrow();
+  });
 });

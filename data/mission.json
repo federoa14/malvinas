@@ -20,7 +20,7 @@
     {
       "id": "reabastecimiento",
       "name": "Reabastecimiento",
-      "timeScale": 20
+      "timeScale": 1
     },
     {
       "id": "ingreso",
@@ -35,7 +35,7 @@
     {
       "id": "egreso",
       "name": "Egreso",
-      "timeScale": 20
+      "timeScale": 1
     },
     {
       "id": "aterrizaje",

@@ -124,4 +124,103 @@ describe('mission state machine', () => {
     });
     expect(advance(at('ingreso'), threat).timeScale).toBe(1);
   });
+
+  it('fuel-out: en vuelo sobre el mar es fracaso; rodando en pista a >30 m/s no lo es', () => {
+    const sea = advance(at('ingreso', { airborne: true }), world({ x: -200000, y: 3000, z: 0 }, {}, { fuelKg: 0 }));
+    expect(outcome(sea)).toBe('fracaso');
+    const rolling = world({ x: R.x, y: heightAt(R.x, R.z) + 0.5, z: R.z }, {}, { speed: 60, gamma: 0, fuelKg: 0 });
+    const m = advance(at('aterrizaje', { bombsInTarget: 1, airborne: true }), rolling);
+    expect(outcome(m)).toBeNull();
+    // once slowed down, the landing counts
+    const slow0 = advance(m, world({ x: R.x, y: heightAt(R.x, R.z) + 0.5, z: R.z }, {}, { speed: 20, gamma: 0, fuelKg: 0 }));
+    expect(outcome(slow0)).toBe('exito');
+  });
+
+  it('aterrizaje anticipado: exito solo con bomba en el objetivo', () => {
+    const base = { airborne: true } as const;
+    expect(outcome(advance(at('egreso', { ...base, bombsInTarget: 1 }), runwayWorld()))).toBe('exito');
+    expect(outcome(advance(at('ingreso', { ...base, bombsInTarget: 0 }), runwayWorld()))).toBe('fracaso');
+  });
+
+  it('reabastecimiento opcional: llegar al radio de ingreso lo omite', () => {
+    const m = advance(at('reabastecimiento', { airborne: true }), cruise(T.x - T.ingresoRadiusM + 500, T.z));
+    expect(m.phase).toBe('ingreso');
+    const far = advance(at('reabastecimiento', { airborne: true }), cruise(-300000, 0));
+    expect(far.phase).toBe('reabastecimiento');
+  });
+
+  it('despegue: solo lejos o solo alto no basta; parado en pista no es derribado', () => {
+    const farLow = world({ x: R.x + 4000, y: heightAt(R.x + 4000, R.z) + 10, z: R.z });
+    expect(advance(at('despegue'), farLow).phase).toBe('despegue');
+    const nearHigh = world({ x: R.x, y: heightAt(R.x, R.z) + 500, z: R.z });
+    expect(advance(at('despegue'), nearHigh).phase).toBe('despegue');
+    const parked = world({ x: R.x, y: heightAt(R.x, R.z) + 0.5, z: R.z }, {}, { speed: 0 });
+    const m = advance(at('despegue'), parked);
+    expect(m.phase).toBe('despegue');
+    expect(outcome(m)).toBeNull();
+    expect(m.airborne).toBe(false);
+  });
+
+  it('fin es terminal: advance devuelve el mismo estado', () => {
+    const fin = advance(at('aterrizaje', { bombsInTarget: 1 }), runwayWorld());
+    expect(fin.phase).toBe('fin');
+    expect(advance(fin, world({ x: 0, y: -50, z: 0 }))).toBe(fin);
+  });
+
+  it('derribado tiene precedencia sobre aterrizar o bombardear', () => {
+    const lethal = [{ targetId: PLAYER_ID, position: { x: 0, y: 0, z: 0 }, damage: 5, time: 1 }];
+    const landing = advance(at('aterrizaje', { bombsInTarget: 1 }), runwayWorld({ hits: lethal }));
+    expect(outcome(landing)).toBe('derribado');
+    const bombing = advance(at('ataque'),
+      world({ x: T.x, y: 300, z: T.z }, { hits: lethal, bombs: [bomb('b', T.x, T.z)] }));
+    expect(outcome(bombing)).toBe('derribado');
+    const crash = world({ x: T.x, y: -5, z: T.z }, { bombs: [bomb('b', T.x, T.z)] }, { prevPosition: { x: T.x, y: 200, z: T.z } });
+    expect(outcome(advance(at('ataque', { bombsInTarget: 1 }), crash))).toBe('derribado');
+  });
+
+  it('una fase por llamada aunque se cumplan varios disparadores', () => {
+    const m = at('briefing', { briefingDone: true, scrambleDone: true, refuelDone: true });
+    const a = advance(m, cruise(T.x, T.z));
+    expect(a.phase).toBe('alistamiento');
+    expect(advance(a, cruise(T.x, T.z)).phase).toBe('despegue');
+    const r = advance(at('reabastecimiento', { refuelDone: true, airborne: true }), cruise(T.x, T.z));
+    expect(r.phase).toBe('ingreso');
+  });
+
+  it('advance no muta estado ni mundo (con bombas)', () => {
+    const m = at('ataque');
+    const w = world({ x: T.x, y: 300, z: T.z }, { bombs: [bomb('b1', T.x, T.z)] });
+    const ms = JSON.stringify(m), ws = JSON.stringify(w);
+    const out = advance(m, w);
+    expect(out.bombsInTarget).toBe(1);
+    expect(JSON.stringify(m)).toBe(ms);
+    expect(JSON.stringify(w)).toBe(ws);
+    expect(out.seenBombIds).not.toBe(m.seenBombIds);
+  });
+
+  it('dano no letal se acumula entre frames', () => {
+    const hit = (d: number) => ({ targetId: PLAYER_ID, position: { x: 0, y: 0, z: 0 }, damage: d, time: 1 });
+    const w = world({ x: T.x, y: 300, z: T.z }, { hits: [hit(0.4)] });
+    let m = advance(at('ataque'), w);
+    expect(m.damage).toBeCloseTo(0.4);
+    m = advance(m, w);
+    expect(outcome(m)).toBeNull();
+    m = advance(m, w);
+    expect(outcome(m)).toBe('derribado');
+    // hits on other targets do not count
+    const other = world({ x: T.x, y: 300, z: T.z }, { hits: [{ ...hit(9), targetId: 'ship_a' }] });
+    expect(outcome(advance(at('ataque'), other))).toBeNull();
+  });
+
+  it('timeScale exacto por fase desde los datos (>1 solo en despegue-transito: ingreso)', () => {
+    const scale = (p: Phase) => data.mission.phases.find(x => x.id === p)!.timeScale;
+    for (const p of ['briefing', 'alistamiento', 'despegue', 'reabastecimiento', 'ataque', 'egreso', 'aterrizaje'] as Phase[]) {
+      expect(scale(p)).toBe(1);
+    }
+    expect(scale('ingreso')).toBe(20);
+    expect(advance(at('reabastecimiento', { airborne: true }), cruise(-300000, 0)).timeScale).toBe(1);
+    expect(advance(at('ingreso', { airborne: true }), cruise(-300000, 0)).timeScale).toBe(20);
+    expect(advance(at('ataque', { airborne: true }), cruise(T.x, T.z)).timeScale).toBe(1);
+    expect(advance(at('egreso', { airborne: true, bombsInTarget: 1 }), cruise(T.x + 30000, T.z)).timeScale).toBe(1);
+  });
 });
