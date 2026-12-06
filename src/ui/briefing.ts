@@ -52,6 +52,9 @@ function build(c: BriefingContent): Refs {
   document.head.appendChild(style);
   const root = document.createElement('div');
   root.id = 'briefing';
+  root.setAttribute('role', 'dialog');
+  root.setAttribute('aria-modal', 'true');
+  root.setAttribute('aria-label', c.title);
   const panel = document.createElement('div');
   panel.className = 'panel';
   const add = (tag: string, cls: string, text: string) => {
@@ -70,9 +73,16 @@ function build(c: BriefingContent): Refs {
   btn.type = 'button';
   root.appendChild(panel);
   document.body.appendChild(root);
+  btn.focus();
   const r: Refs = {
     root, style, onAck: () => {},
-    onKey: (e) => { if (e.code === 'Enter') { e.preventDefault(); r.onAck(); } },
+    // Enter solo cuenta una vez por pulsacion; el llamador debe llamar a disposeBriefing() al reconocer,
+    // antes de empezar el alistamiento, para que este Enter no llegue a la secuencia.
+    onKey: (e) => {
+      if (e.code !== 'Enter') return;
+      e.preventDefault(); e.stopPropagation();
+      if (!e.repeat) r.onAck();
+    },
   };
   btn.addEventListener('click', () => r.onAck());
   window.addEventListener('keydown', r.onKey);

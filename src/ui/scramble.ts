@@ -24,8 +24,10 @@ export interface ScrambleState {
   complete: boolean;
 }
 
+/** Lanza si no hay pasos: una secuencia vacia nunca debe contar como completada. */
 export function startAlistamiento(steps: ScrambleStepSpec[] = loadGameData().scramble.steps): ScrambleState {
-  return { steps, stepIndex: 0, progress: 0, elapsedS: 0, complete: steps.length === 0 };
+  if (steps.length === 0) throw new Error('alistamiento: la lista de pasos esta vacia');
+  return { steps, stepIndex: 0, progress: 0, elapsedS: 0, complete: false };
 }
 
 export function currentStep(s: ScrambleState): ScrambleStepSpec | null {
@@ -37,6 +39,10 @@ function next(s: ScrambleState): ScrambleState {
   return { ...s, stepIndex, progress: 0, complete: stepIndex >= s.steps.length };
 }
 
+/**
+ * Avanza como mucho UN paso por llamada. `input.confirm` debe ser un flanco (una pulsacion): el
+ * llamador lo activa solo en el frame del keydown (sin e.repeat), no mientras la tecla sigue pulsada.
+ */
 export function stepScramble(s: ScrambleState, input: ScrambleInput, dt: number): ScrambleState {
   if (s.complete || !Number.isFinite(dt) || dt <= 0) return s;
   const step = s.steps[s.stepIndex];

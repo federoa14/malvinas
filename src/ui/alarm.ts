@@ -35,18 +35,29 @@ export function createAlarm(getCtx: CtxFactory = defaultCtx): Alarm {
 
   function teardown(): void {
     if (timer !== null) { clearInterval(timer); timer = null; }
-    try { osc?.stop(); osc?.disconnect(); gain?.disconnect(); } catch { /* ya detenido */ }
+    try { osc?.stop(); } catch { /* ya detenido */ }
+    try { osc?.disconnect(); } catch { /* ya desconectado */ }
+    try { gain?.disconnect(); } catch { /* ya desconectado */ }
     osc = null; gain = null;
+  }
+
+  /** Reanuda un contexto suspendido (politica de autoplay); un rechazo se ignora y queda en silencio. */
+  function resume(): void {
+    try {
+      if (!ctx || (ctx.state && ctx.state !== 'suspended' && ctx.state !== 'interrupted')) return;
+      const p = ctx.resume?.();
+      if (p && typeof p.catch === 'function') p.catch(() => { /* silencioso */ });
+    } catch { /* silencioso */ }
   }
 
   return {
     start() {
-      if (playing) return;
+      if (playing) { resume(); return; }
       playing = true;
       try {
         ctx ??= getCtx();
         if (!ctx) return;
-        void ctx.resume?.();
+        resume();
         osc = ctx.createOscillator();
         gain = ctx.createGain();
         osc.type = 'triangle';
