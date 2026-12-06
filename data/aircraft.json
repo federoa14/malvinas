@@ -1,0 +1,16 @@
+{
+  "a4b": {
+    "id": "a4b",
+    "name": "A-4B Skyhawk",
+    "maxSpeedMs": 290,
+    "stallSpeedMs": 65,
+    "fuelCapacityKg": 2400,
+    "thrustN": 33000,
+    "emptyMassKg": 4700,
+    "maxLoadFactor": 6,
+    "fuelBurnKgPerS": 0.8,
+    "maxLandingSinkMs": 4,
+    "maxLandingSpeedMs": 95,
+    "verified": false
+  }
+}

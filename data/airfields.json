@@ -1,0 +1,13 @@
+{
+  "rioGallegos": {
+    "id": "rioGallegos",
+    "name": "Río Gallegos (pista, valores provisionales)",
+    "x": -712000,
+    "z": 11000,
+    "headingDeg": 70,
+    "lengthM": 3000,
+    "widthM": 60,
+    "elevationM": 20,
+    "verified": false
+  }
+}
