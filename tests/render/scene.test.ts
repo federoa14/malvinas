@@ -14,6 +14,20 @@ const world = (extra: Partial<WorldState> = {}): WorldState => ({
   bombs: [], tanker: null, defenses: [], ships: [], ...extra,
 });
 
+describe('buildTerrainGeometry', () => {
+  it('el lecho marino queda por debajo del mar (el terreno no tapa las olas)', () => {
+    const cx = -2, cz = -1; // chunk del Estrecho (mar abierto)
+    const geo = buildTerrainGeometry(cx, cz, 4000, 16);
+    const pos = geo.attributes.position as THREE.BufferAttribute;
+    const grid = geo.userData.gridVertices as number;
+    let sea = 0;
+    for (let k = 0; k < grid; k++) {
+      if (pos.getY(k) < 0) { sea++; expect(pos.getY(k)).toBeLessThan(-3); }
+    }
+    expect(sea).toBeGreaterThan(0);
+  });
+});
+
 describe('createGameScene', () => {
   it('modelo de buque segun kind (ids sin pistas) y orientado por la velocidad', () => {
     const gs = createGameScene();

@@ -11,6 +11,7 @@ const RINGS = 3;          // chunks visible each side of the player
 const SEA_SIZE = 120000;
 const SKIRT_M = 80;       // skirt depth hiding LOD cracks between chunks
 const SKY_RADIUS = 40000;
+export const SEABED_Y = -8;
 /** Guaranteed terrain extent around the player (worst case: player on a chunk edge). */
 export const TERRAIN_EXTENT_M = RINGS * CHUNK;
 /** Fog is fully opaque before the terrain edge, so the edge is never visible. */
@@ -68,7 +69,9 @@ export function buildTerrainGeometry(cx: number, cz: number, size: number, segs:
       const k = j * n + i;
       const lx = (i / segs - 0.5) * size, lz = (j / segs - 0.5) * size;
       const h = heightAt(x0 + lx, z0 + lz);
-      positions.set([lx, Math.max(h, -2), lz], k * 3);
+      // Over the sea heightAt is 0: sink the seabed below the wave troughs (sea plane at -0.3, waves +-2.4),
+      // otherwise the terrain floor at y=0 hides the sea.
+      positions.set([lx, h > 0 ? h : SEABED_Y, lz], k * 3);
       terrainColor(h, col);
       colors.set([col.r, col.g, col.b], k * 3);
     }
