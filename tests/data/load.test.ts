@@ -75,3 +75,21 @@ describe('refuel data', () => {
     expect(() => validateGameData({ ...data, refuel: { ...data.refuel, rangeM: 0 } })).toThrow(DataError);
   });
 });
+
+describe('scramble (alistamiento)', () => {
+  it('test_scramble_provisional_verified_false', () => {
+    const data = loadGameData();
+    expect(data.scramble.verified).toBe(false);
+    expect(data.scramble.steps.length).toBeGreaterThan(0);
+  });
+  it('test_rechaza_scramble_sin_verified_sin_pasos_o_duracion_invalida', () => {
+    const data = loadGameData();
+    const { verified: _v, ...sin } = data.scramble;
+    expect(() => validateGameData({ ...data, scramble: sin })).toThrow(DataError);
+    expect(() => validateGameData({ ...data, scramble: { ...data.scramble, steps: [] } })).toThrow(DataError);
+    for (const d of [0, -1, NaN]) {
+      const steps = data.scramble.steps.map((s, i) => (i === 0 ? { ...s, durationS: d } : s));
+      expect(() => validateGameData({ ...data, scramble: { ...data.scramble, steps } })).toThrow(DataError);
+    }
+  });
+});

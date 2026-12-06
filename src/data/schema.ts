@@ -124,7 +124,30 @@ export interface RefuelSpec {
   verified: boolean;
 }
 
+export type ScrambleStepKind = 'press' | 'hold';
+
+/** Paso del alistamiento. Nombres, textos y duraciones son PROVISIONALES (verified:false). */
+export interface ScrambleStepSpec {
+  id: string;
+  name: string;
+  text: string;
+  kind: ScrambleStepKind;
+  /** Segundos de tecla mantenida (kind 'hold'); informativo en 'press'. */
+  durationS: number;
+  /** Suena la alarma durante este paso. */
+  alarm: boolean;
+}
+
+export interface ScrambleSpec {
+  id: string;
+  name: string;
+  briefing: { title: string; objective: string; notice: string };
+  steps: ScrambleStepSpec[];
+  verified: boolean;
+}
+
 export interface GameData {
+  scramble: ScrambleSpec;
   refuel: RefuelSpec;
   shipClasses: Record<string, ShipClassSpec>;
   missionShips: Record<string, MissionShipSpec>;
@@ -250,6 +273,25 @@ export function validateGameData(raw: unknown): GameData {
     if (typeof p.timeScale !== 'number' || !Number.isFinite(p.timeScale) || p.timeScale < 1) {
       throw new DataError(`mission.phases[${i}]: 'timeScale' debe ser numérico >= 1`);
     }
+  });
+  checkEntry('scramble', raw.scramble, [], ['id', 'name']);
+  const sc = raw.scramble as Rec;
+  const br = sc.briefing;
+  if (!isRec(br) || ['title', 'objective', 'notice'].some(k => typeof br[k] !== 'string')) {
+    throw new DataError('scramble.briefing: requiere title, objective y notice (texto)');
+  }
+  if (!Array.isArray(sc.steps) || sc.steps.length === 0) {
+    throw new DataError('scramble.steps: se esperaba una lista no vacía');
+  }
+  sc.steps.forEach((st, i) => {
+    if (!isRec(st) || typeof st.id !== 'string' || typeof st.name !== 'string' || typeof st.text !== 'string') {
+      throw new DataError(`scramble.steps[${i}]: requiere id, name y text`);
+    }
+    if (st.kind !== 'press' && st.kind !== 'hold') throw new DataError(`scramble.steps[${i}]: 'kind' desconocido`);
+    if (typeof st.durationS !== 'number' || !Number.isFinite(st.durationS) || st.durationS <= 0) {
+      throw new DataError(`scramble.steps[${i}]: 'durationS' debe ser > 0`);
+    }
+    if (typeof st.alarm !== 'boolean') throw new DataError(`scramble.steps[${i}]: 'alarm' debe ser booleano`);
   });
   return raw as unknown as GameData;
 }

@@ -1,0 +1,18 @@
+{
+  "id": "alistamiento_provisional",
+  "name": "Procedimiento de salida (provisional)",
+  "verified": false,
+  "briefing": {
+    "title": "Misión San Carlos",
+    "objective": "Atacar con bombas a las unidades navales en el área de San Carlos, reabasteciendo en vuelo a la ida, y regresar a Río Gallegos.",
+    "notice": "Misión compuesta (ficticia), inspirada en el conflicto de 1982. No reproduce un hecho histórico concreto."
+  },
+  "steps": [
+    { "id": "alerta", "name": "Alerta", "text": "Suena la alarma. Pulse ENTER para acusar recibo de la orden de salida.", "kind": "press", "durationS": 1, "alarm": true },
+    { "id": "correr", "name": "Correr al avión", "text": "Mantenga ESPACIO pulsado para correr hacia el avión.", "kind": "hold", "durationS": 6, "alarm": true },
+    { "id": "subir", "name": "Subir a la cabina", "text": "Pulse ENTER para subir a la cabina y asegurarse el arnés.", "kind": "press", "durationS": 1, "alarm": false },
+    { "id": "bateria", "name": "Batería y sistemas", "text": "Pulse ENTER para conectar batería y sistemas eléctricos.", "kind": "press", "durationS": 1, "alarm": false },
+    { "id": "arranque", "name": "Puesta en marcha", "text": "Mantenga ESPACIO pulsado hasta que el motor alcance régimen.", "kind": "hold", "durationS": 5, "alarm": false },
+    { "id": "rodaje", "name": "Listo para rodar", "text": "Pulse ENTER para solicitar autorización de rodaje y despegue.", "kind": "press", "durationS": 1, "alarm": false }
+  ]
+}
