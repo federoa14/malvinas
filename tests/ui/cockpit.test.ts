@@ -44,7 +44,8 @@ describe('renderCockpit', () => {
     const nodes = Array.from(root.querySelectorAll('*'));
     renderCockpit(state({ speed: 250, heading: 1, position: { x: 0, y: 2000, z: 0 }, fuelKg: 900 }));
     expect(root.querySelectorAll('*').length).toBe(count);
-    expect(Array.from(root.querySelectorAll('*'))).toEqual(nodes);
+    const after = Array.from(root.querySelectorAll('*'));
+    nodes.forEach((n, i) => expect(after[i]).toBe(n));
     expect(document.querySelectorAll('#cockpit').length).toBe(1);
     expect(root.textContent).toContain('2000');
     expect(root.textContent).toContain('900');
