@@ -27,7 +27,7 @@ capturas en un directorio temporal (con `UPDATE_SCREENSHOTS=1` reescribe `docs/s
 
 ## Controles
 
-W/S cabeceo · A/D alabeo · Q/E guinada · Shift/Ctrl motor · Espacio soltar bomba · C cambiar cámara · P pausa.
+W/S cabeceo (S o ↓ levanta el morro) · A/D alabeo · Q/E guinada · Shift/Ctrl motor · Espacio soltar bomba · C cámara (arranca en vista externa; C pasa a cabina) · H ayuda · P pausa. Una línea de instrucción arriba indica qué hacer en cada fase.
 Escape también pausa y reanuda. Al perder el foco de la ventana, ocultar la pestaña o **cambiar el tamaño de la
 ventana** el juego se pausa (la alarma se silencia de inmediato), aparece el aviso "PAUSA — pulse P para continuar" y
 solo se reanuda con P o Escape, sin saltos de tiempo. En el alistamiento: Enter para confirmar y Espacio mantenido donde se indique. Hay soporte

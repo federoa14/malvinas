@@ -159,11 +159,13 @@ describe('humo e2e', () => {
     await page.waitForFunction(() => (window as any).__game?.paused === true);
     await page.addStyleTag({ content: '#hud-pause{display:none !important}' }); // la captura no lleva el velo de pausa
     await sleep(1500);
-    await page.screenshot({ path: `${SHOTS}/02-cabina.png` });
-    await page.keyboard.press('KeyC');
-    await page.waitForFunction(() => (window as any).__game?.cameraMode === 'chase');
-    await sleep(1500);
+    expect((await snap(page)).cameraMode).toBe('chase'); // la camara externa es la de arranque
+    await sleep(500);
     await page.screenshot({ path: `${SHOTS}/03-vista-externa.png` });
+    await page.keyboard.press('KeyC');
+    await page.waitForFunction(() => (window as any).__game?.cameraMode === 'cockpit');
+    await sleep(1500);
+    await page.screenshot({ path: `${SHOTS}/02-cabina.png` });
     expect((await snap(page)).phase).not.toBe('fin');
     expect(errors).toEqual([]);
     await ctx.close();

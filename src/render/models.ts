@@ -30,9 +30,9 @@ function slab(points: [number, number][], thickness: number): THREE.BufferGeomet
 export function buildSkyhawk(): THREE.Group {
   const g = new THREE.Group();
   g.name = 'skyhawk';
-  const grey = mat(0x8a9097, 0.55, 0.35);
-  const green = mat(0x5b6b4a, 0.8);
-  const tan = mat(0x9c8a64, 0.8);
+  const grey = mat(0xc4cad0, 0.55, 0.2); // pale underside grey
+  const green = mat(0x4a5f35, 0.8); // dark olive upper camouflage
+  const tan = mat(0xa8946a, 0.8); // sand upper camouflage
   const dark = mat(0x1d1f22, 0.9);
   const glass = new THREE.MeshStandardMaterial({ color: 0x2a3b4a, roughness: 0.1, metalness: 0.6, transparent: true, opacity: 0.75 });
 
@@ -43,7 +43,7 @@ export function buildSkyhawk(): THREE.Group {
   const fusGeo = new THREE.LatheGeometry(prof, 20);
   fusGeo.rotateX(Math.PI / 2); // lathe axis +y -> +z; nose (y=0) ends up at the front after the shift
   fusGeo.translate(0, 0, -6);
-  const fus = part('fuselage', fusGeo, grey);
+  const fus = part('fuselage', fusGeo, green);
   fus.scale.set(1, 1.05, 1);
   g.add(fus);
 
@@ -57,6 +57,11 @@ export function buildSkyhawk(): THREE.Group {
   const wingL = part('wing_left', slab(halfWing.map(([x, z]) => [-x, z] as [number, number]), 0.18), green, [0, -0.1, 0.2]);
   const wingR = part('wing_right', slab(halfWing, 0.18), green, [0, -0.1, 0.2]);
   g.add(wingL, wingR);
+  // Sand camouflage patches on the upper wing surfaces, wing-tip stripes of sky blue
+  for (const s of [-1, 1]) {
+    const patch = part('camo_patch', slab([[0.6 * s, -1.0], [3.0 * s, 0.4], [3.4 * s, 1.3], [1.0 * s, 1.6]], 0.02), tan, [0, -0.0, 0.2]);
+    g.add(patch);
+  }
   // Light underside colouring
   for (const s of [-1, 1]) {
     const under = part('wing_underside', slab([[0, -2.3], [s * 4.0, 0.9], [s * 4.0, 1.8], [0, 2.5]], 0.05), mat(0xb7bcc2, 0.7), [0, -0.2, 0.2]);
@@ -112,10 +117,30 @@ export function buildSkyhawk(): THREE.Group {
   tank.rotation.x = Math.PI / 2;
   g.add(tank);
 
-  // Landing gear stubs kept retracted (omitted); static roundel hint on fin
-  const mark = part('marking', new THREE.CircleGeometry(0.35, 16), mat(0x6fa8d6, 0.9), [0.08, 1.9, 4.5]);
-  mark.rotation.y = Math.PI / 2;
-  g.add(mark);
+  // Roundels (sky blue / white / sky blue) on both upper wings and both fuselage sides, stripe on the fin.
+  const blue = new THREE.MeshBasicMaterial({ color: 0x75aadb });
+  const white = new THREE.MeshBasicMaterial({ color: 0xf4f6f8 });
+  const roundel = (x: number, y: number, z: number, rx: number, ry: number): void => {
+    const grp = new THREE.Group();
+    grp.name = 'roundel';
+    grp.position.set(x, y, z);
+    grp.rotation.set(rx, ry, 0);
+    const rings: [number, THREE.Material, number][] = [[0.62, blue, 0], [0.42, white, 0.004], [0.2, blue, 0.008]];
+    for (const [r, m, dz] of rings) {
+      const d = new THREE.Mesh(new THREE.CircleGeometry(r, 24), m);
+      d.position.z = dz;
+      grp.add(d);
+    }
+    g.add(grp);
+  };
+  for (const s of [-1, 1]) {
+    roundel(s * 2.7, 0.012, 0.9, -Math.PI / 2, 0); // lies flat on the upper wing
+    roundel(s * 0.84, 0.08, 1.6, 0, s * Math.PI / 2); // fuselage side
+  }
+  const stripe = part('fin_stripe', new THREE.BoxGeometry(0.16, 0.5, 1.5), blue, [0, 2.2, 4.4]);
+  g.add(stripe);
+  // Dark wing-root walkways / intake shadow keep the silhouette readable from above.
+  g.add(part('spine', new THREE.BoxGeometry(0.28, 0.12, 4.2), dark, [0, 0.82, 2.4]));
   return g;
 }
 

@@ -28,7 +28,7 @@ export function buildSkyDome(): THREE.Mesh {
   const geo = new THREE.SphereGeometry(SKY_RADIUS, 24, 16);
   const pos = geo.attributes.position as THREE.BufferAttribute;
   const colors = new Float32Array(pos.count * 3);
-  const zenith = new THREE.Color(0x2f5d8f), mid = new THREE.Color(0x7fa6c8), horizon = new THREE.Color(0xc9d4dc);
+  const zenith = new THREE.Color(0x2f5d8f), mid = new THREE.Color(0x7fa6c8), horizon = new THREE.Color(0xe3d6c0); // warm haze at the horizon
   const c = new THREE.Color();
   for (let i = 0; i < pos.count; i++) {
     const t = Math.max(0, pos.getY(i) / SKY_RADIUS); // 0 at horizon and below, 1 at zenith
@@ -41,6 +41,49 @@ export function buildSkyDome(): THREE.Mesh {
   mesh.renderOrder = -1;
   mesh.frustumCulled = false;
   return mesh;
+}
+
+/** Soft cloud puff texture built from value noise in a DataTexture (no canvas, so it also works headless). */
+function cloudTexture(): THREE.DataTexture {
+  const N = 64, data = new Uint8Array(N * N * 4);
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const u = (x / (N - 1)) * 2 - 1, v = (y / (N - 1)) * 2 - 1;
+    const r = Math.sqrt(u * u + v * v);
+    const n = 0.6 * vnoise(x / 9, y / 9) + 0.4 * vnoise(x / 4, y / 4);
+    const a = Math.max(0, 1 - r) ** 1.4 * (0.45 + n * 0.9);
+    const shade = 255 - Math.round((1 - (v * 0.5 + 0.5)) * 50); // darker underside
+    const i = (y * N + x) * 4;
+    data[i] = shade; data[i + 1] = shade; data[i + 2] = Math.min(255, shade + 4); data[i + 3] = Math.round(Math.min(1, a) * 230);
+  }
+  const t = new THREE.DataTexture(data, N, N, THREE.RGBAFormat);
+  t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearFilter; t.needsUpdate = true;
+  return t;
+}
+
+/** Two layers of billboard cloud puffs in clusters around the player; the group follows the camera in x/z. */
+export function buildClouds(): THREE.Group {
+  const grp = new THREE.Group();
+  grp.name = 'clouds';
+  const tex = cloudTexture();
+  const mat = new THREE.SpriteMaterial({ map: tex, fog: false, transparent: true, depthWrite: false });
+  let seed = 7;
+  const rnd = (): number => { seed = (Math.imul(seed, 1664525) + 1013904223) | 0; return ((seed >>> 0) / 4294967296); };
+  const layers: [number, number, number][] = [[1800, 14, 1500], [3200, 10, 2600]]; // altitude, clusters, size
+  for (const [alt, count, size] of layers) {
+    for (let c = 0; c < count; c++) {
+      const ang = rnd() * Math.PI * 2, dist = 6000 + rnd() * 24000;
+      const cx = Math.cos(ang) * dist, cz = Math.sin(ang) * dist;
+      for (let k = 0; k < 6; k++) {
+        const sp = new THREE.Sprite(mat);
+        const sc = size * (0.6 + rnd() * 0.8);
+        sp.scale.set(sc * 1.6, sc, 1);
+        sp.position.set(cx + (rnd() - 0.5) * size * 1.6, alt + (rnd() - 0.5) * size * 0.25, cz + (rnd() - 0.5) * size * 1.2);
+        sp.renderOrder = -0.5;
+        grp.add(sp);
+      }
+    }
+  }
+  return grp;
 }
 
 function vhash(ix: number, iz: number): number {
@@ -151,6 +194,8 @@ export function createGameScene(): {
   scene.fog = new THREE.Fog(FOG_COLOR, FOG_NEAR_M, FOG_FAR_M);
   const sky = buildSkyDome();
   scene.add(sky);
+  const clouds = buildClouds();
+  scene.add(clouds);
   const terrainMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0, side: THREE.DoubleSide });
   // Fine procedural detail in the fragment shader (value noise at 4/20/90 m) so the ground has texture at low altitude.
   terrainMat.onBeforeCompile = (shader) => {
@@ -185,6 +230,10 @@ export function createGameScene(): {
       '#include <opaque_fragment>',
       `float seaFres = pow(1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0), 3.0);
        outgoingLight = mix(outgoingLight, vec3(0.62, 0.75, 0.84), clamp(seaFres * 0.75, 0.0, 0.75));
+       // Sun glitter: sparkle where the wave normal mirrors the sun towards the eye.
+       vec3 sunDir = normalize((viewMatrix * vec4(-0.45, 0.75, 0.3, 0.0)).xyz);
+       float glint = pow(max(dot(reflect(-sunDir, normalize(normal)), normalize(vViewPosition)), 0.0), 60.0);
+       outgoingLight += vec3(1.0, 0.93, 0.78) * glint * 0.9;
        #include <opaque_fragment>`);
   };
   const sea = new THREE.Mesh(seaGeo, seaMat);
@@ -312,6 +361,7 @@ export function createGameScene(): {
     camera.position.copy(pose.position);
     camera.quaternion.copy(pose.quaternion);
     sky.position.copy(camera.position);
+    clouds.position.set(camera.position.x, 0, camera.position.z);
 
     const live = new Set(state.ships.filter((s) => s.hp > 0).map((s) => s.id));
     for (const s of state.ships) {
@@ -334,6 +384,8 @@ export function createGameScene(): {
       chunks.clear();
       terrainMat.dispose();
       seaGeo.dispose(); (sea.material as THREE.Material).dispose();
+      clouds.traverse((o) => { if (o instanceof THREE.Sprite) o.geometry; });
+      (clouds.children[0] as THREE.Sprite | undefined)?.material.map?.dispose(); (clouds.children[0] as THREE.Sprite | undefined)?.material.dispose();
       sky.geometry.dispose(); (sky.material as THREE.Material).dispose();
       bombGeo.dispose(); bombMat.dispose(); markerMat.dispose(); markers.clear();
       for (const o of [aircraft, tankerMesh, ...shipMeshes.values()]) if (o) disposeObject(o);
